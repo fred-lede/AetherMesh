@@ -3,9 +3,9 @@ models:
   provider: ollama
   worker_bindings:
   - node_id: node-01
-    port: 11434
-  - node_id: node-um890-01
     port: 11435
+  - node_id: node-01
+    port: 11434
   capabilities:
   - audio
   - chat
@@ -17,9 +17,7 @@ models:
   max_output_tokens: null
 - name: muse-glimmer:30b
   provider: ollama
-  worker_bindings:
-  - node_id: node-um890-01
-    port: 11434
+  worker_bindings: []
   capabilities:
   - chat
   - thinking
@@ -31,7 +29,7 @@ models:
 - name: nemotron-3.5-lightning:30b
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
+  - node_id: node-mac-01
     port: 11434
   capabilities:
   - chat
@@ -42,9 +40,7 @@ models:
   max_output_tokens: null
 - name: gemma4:26b
   provider: ollama
-  worker_bindings:
-  - node_id: node-um890-01
-    port: 11434
+  worker_bindings: []
   capabilities:
   - audio
   - chat
@@ -56,9 +52,7 @@ models:
   max_output_tokens: null
 - name: qwen3.8:27b
   provider: ollama
-  worker_bindings:
-  - node_id: node-um890-01
-    port: 11434
+  worker_bindings: []
   capabilities:
   - chat
   - thinking
@@ -69,49 +63,21 @@ models:
   max_output_tokens: null
 - name: gemma4:31b-it-qat
   provider: ollama
-  worker_bindings:
-  - node_id: node-um890-01
-    port: 11434
+  worker_bindings: []
   capabilities:
   - audio
   - chat
   - thinking
   - tools
   - vision
-  estimated_vram_mb: null
-  context_length: 262144
-  max_output_tokens: null
-- name: qwen3-coder:30b
-  provider: ollama
-  worker_bindings:
-  - node_id: node-um890-01
-    port: 11434
-  capabilities:
-  - chat
-  - tools
   estimated_vram_mb: null
   context_length: 262144
   max_output_tokens: null
 - name: gemma4:31b
   provider: ollama
-  worker_bindings:
-  - node_id: node-um890-01
-    port: 11434
+  worker_bindings: []
   capabilities:
   - audio
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 262144
-  max_output_tokens: null
-- name: qwen3.6:35b
-  provider: ollama
-  worker_bindings:
-  - node_id: node-um890-01
-    port: 11434
-  capabilities:
   - chat
   - thinking
   - tools
@@ -121,9 +87,7 @@ models:
   max_output_tokens: null
 - name: north-mini-code-1.0:q4_K_M
   provider: ollama
-  worker_bindings:
-  - node_id: node-um890-01
-    port: 11434
+  worker_bindings: []
   capabilities:
   - chat
   - thinking
@@ -134,34 +98,23 @@ models:
 - name: ornith-1.5:35b
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
+  - node_id: node-mac-01
     port: 11434
   capabilities:
   - chat
   - vision
+  - tools
+  - thinking
   estimated_vram_mb: null
   context_length: 262144
-  max_output_tokens: null
-- name: medgemma:27b
-  provider: ollama
-  worker_bindings:
-  - node_id: node-um890-01
-    port: 11434
-  capabilities:
-  - chat
-  - vision
-  estimated_vram_mb: null
-  context_length: 131072
   max_output_tokens: null
 - name: gemma4:12b
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
+  - node_id: node-01
     port: 11435
   - node_id: node-01
     port: 11434
-  - node_id: node-01
-    port: 11435
   capabilities:
   - audio
   - chat
@@ -174,12 +127,10 @@ models:
 - name: gemma4:e4b
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
+  - node_id: node-01
     port: 11435
   - node_id: node-01
     port: 11434
-  - node_id: node-01
-    port: 11435
   capabilities:
   - audio
   - chat
@@ -192,7 +143,11 @@ models:
 - name: qwen3-vl:8b
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
+  - node_id: node-mac-01
+    port: 11434
+  - node_id: node-01
+    port: 11434
+  - node_id: node-01
     port: 11435
   capabilities:
   - chat
@@ -205,27 +160,28 @@ models:
 - name: glm-ocr:bf16
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
-    port: 11435
   - node_id: node-01
+    port: 11435
+  - node_id: node-mac-01
     port: 11434
   - node_id: node-01
-    port: 11435
+    port: 11434
   capabilities:
   - chat
   - vision
+  - tools
   estimated_vram_mb: null
   context_length: 131072
   max_output_tokens: null
 - name: deepseek-ocr:3b
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
-    port: 11435
   - node_id: node-01
+    port: 11435
+  - node_id: node-mac-01
     port: 11434
   - node_id: node-01
-    port: 11435
+    port: 11434
   capabilities:
   - chat
   - vision
@@ -235,12 +191,10 @@ models:
 - name: translategemma:12b
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
+  - node_id: node-01
     port: 11435
   - node_id: node-01
     port: 11434
-  - node_id: node-01
-    port: 11435
   capabilities:
   - chat
   - vision
@@ -250,12 +204,12 @@ models:
 - name: qwen3.5:0.8b
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
-    port: 11435
-  - node_id: node-01
+  - node_id: node-mac-01
     port: 11434
   - node_id: node-01
     port: 11435
+  - node_id: node-01
+    port: 11434
   capabilities:
   - chat
   - thinking
@@ -267,12 +221,12 @@ models:
 - name: qwen3-embedding:8b
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
-    port: 11435
   - node_id: node-01
+    port: 11435
+  - node_id: node-mac-01
     port: 11434
   - node_id: node-01
-    port: 11435
+    port: 11434
   capabilities:
   - embeddings
   estimated_vram_mb: null
@@ -281,12 +235,12 @@ models:
 - name: nomic-embed-text-v2-moe:latest
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
-    port: 11435
   - node_id: node-01
+    port: 11435
+  - node_id: node-mac-01
     port: 11434
   - node_id: node-01
-    port: 11435
+    port: 11434
   capabilities:
   - embeddings
   estimated_vram_mb: null
@@ -299,8 +253,6 @@ models:
     port: 11436
   - node_id: node-mac-01
     port: 11436
-  - node_id: node-um890-01
-    port: 11436
   capabilities:
   - chat
   - rerank
@@ -309,13 +261,7 @@ models:
   max_output_tokens: null
 - name: ornith-1.5:9b
   provider: ollama
-  worker_bindings:
-  - node_id: node-01
-    port: 11434
-  - node_id: node-01
-    port: 11435
-  - node_id: node-um890-01
-    port: 11435
+  worker_bindings: []
   capabilities:
   - chat
   - vision
@@ -326,11 +272,9 @@ models:
   provider: ollama
   worker_bindings:
   - node_id: node-01
-    port: 11434
+    port: 11435
   - node_id: node-01
-    port: 11435
-  - node_id: node-um890-01
-    port: 11435
+    port: 11434
   capabilities:
   - chat
   - thinking
@@ -339,30 +283,13 @@ models:
   estimated_vram_mb: null
   context_length: 262144
   max_output_tokens: null
-- name: medgemma1.5:4b
-  provider: ollama
-  worker_bindings:
-  - node_id: node-01
-    port: 11434
-  - node_id: node-01
-    port: 11435
-  - node_id: node-um890-01
-    port: 11435
-  capabilities:
-  - chat
-  - vision
-  estimated_vram_mb: null
-  context_length: 131072
-  max_output_tokens: null
 - name: translategemma:4b
   provider: ollama
   worker_bindings:
   - node_id: node-01
-    port: 11434
+    port: 11435
   - node_id: node-01
-    port: 11435
-  - node_id: node-um890-01
-    port: 11435
+    port: 11434
   capabilities:
   - chat
   - vision
@@ -398,16 +325,17 @@ models:
   estimated_vram_mb: null
   context_length: 1047576
   max_output_tokens: 131072
-- name: deepseek-ai/deepseek-v4.1-flash
+- name: moonshotai/kimi-k3.1-pro
   provider: nvidia_nim
   worker_ports: []
   capabilities:
   - chat
   - thinking
   - tools
+  - vision
   estimated_vram_mb: null
   context_length: 1047576
-  max_output_tokens: 65536
+  max_output_tokens: 131072
 - name: big-pickle
   provider: OpenCode
   worker_ports: []
@@ -448,18 +376,6 @@ models:
   estimated_vram_mb: null
   context_length: 524288
   max_output_tokens: 64000
-- name: Qwen3.8-Flash-Next
-  provider: AMD
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - video
-  - vision
-  estimated_vram_mb: null
-  context_length: 1048576
-  max_output_tokens: 256000
 - name: nvidia/nemotron-3-ultra-550b-a55b
   provider: nvidia_nim
   worker_ports: []
@@ -480,7 +396,7 @@ models:
   - tools
   estimated_vram_mb: null
   context_length: 262144
-  max_output_tokens: 262144
+  max_output_tokens: 65536
 - name: xtts-v2
   provider: xtts
   worker_bindings:
@@ -574,104 +490,36 @@ models:
 - name: tev1:0.8b
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
-    port: 11435
-  - node_id: node-01
+  - node_id: node-mac-01
     port: 11434
-  - node_id: node-01
-    port: 11435
   capabilities:
   - chat
   - decision
-  - thinking
-  - tools
   estimated_vram_mb: null
   context_length: 262144
   max_output_tokens: null
 - name: tev1:4b
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
-    port: 11435
-  - node_id: node-01
+  - node_id: node-mac-01
     port: 11434
-  - node_id: node-01
-    port: 11435
   capabilities:
   - chat
   - decision
-  - thinking
-  - tools
-  estimated_vram_mb: null
-  context_length: 262144
-  max_output_tokens: null
-- name: nimble:9b
-  provider: ollama
-  worker_bindings:
-  - node_id: node-um890-01
-    port: 11435
-  - node_id: node-01
-    port: 11434
-  - node_id: node-01
-    port: 11435
-  capabilities:
-  - chat
-  - decision
-  - thinking
-  - tools
   estimated_vram_mb: null
   context_length: 262144
   max_output_tokens: null
 - name: clef:27b
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
-    port: 11434
   - node_id: node-mac-01
     port: 11434
   capabilities:
   - chat
-  - decision
   - vision
   estimated_vram_mb: null
   context_length: 262144
   max_output_tokens: null
-- name: DeepSeek-V4.1-Flash
-  provider: AMD
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 1048576
-  max_output_tokens: 131072
-- name: GLM-5.3-Flash
-  provider: AMD
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - video
-  - vision
-  estimated_vram_mb: null
-  context_length: 1000000
-  max_output_tokens: 131072
-- name: MiMo-V2.6-Flash
-  provider: AMD
-  worker_ports: []
-  capabilities:
-  - audio
-  - chat
-  - thinking
-  - tools
-  - video
-  - vision
-  estimated_vram_mb: null
-  context_length: 1048576
-  max_output_tokens: 131072
 - name: iq3_xxs
   provider: K9-Strata
   worker_ports: []
@@ -742,12 +590,10 @@ models:
 - name: lfm3-audio:2b
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
+  - node_id: node-01
     port: 11435
   - node_id: node-01
     port: 11434
-  - node_id: node-01
-    port: 11435
   capabilities:
   - audio
   - chat
@@ -777,8 +623,8 @@ models:
   - tools
   - vision
   estimated_vram_mb: null
-  context_length: 200000
-  max_output_tokens: 32000
+  context_length: 64000
+  max_output_tokens: 16000
 - name: coder-iq1_m
   provider: K9-Strata
   worker_ports: []
@@ -837,12 +683,10 @@ models:
 - name: mimo-v2.6:9b
   provider: ollama
   worker_bindings:
-  - node_id: node-um890-01
+  - node_id: node-01
     port: 11435
   - node_id: node-01
     port: 11434
-  - node_id: node-01
-    port: 11435
   capabilities:
   - audio
   - chat
@@ -859,9 +703,9 @@ models:
     port: 11434
   capabilities:
   - chat
-  - thinking
-  - tools
   - vision
+  - tools
+  - thinking
   estimated_vram_mb: null
   context_length: 262144
   max_output_tokens: 32000
@@ -870,11 +714,15 @@ models:
   worker_bindings:
   - node_id: node-mac-01
     port: 11434
+  - node_id: node-01
+    port: 11434
+  - node_id: node-01
+    port: 11435
   capabilities:
   - chat
-  - thinking
-  - tools
   - vision
+  - tools
+  - thinking
   estimated_vram_mb: null
   context_length: 1048576
   max_output_tokens: 64000
@@ -933,3 +781,478 @@ models:
   estimated_vram_mb: null
   context_length: 128000
   max_output_tokens: 32000
+- name: q8_0
+  provider: K9-Strata
+  worker_ports: []
+  capabilities:
+  - chat
+  - thinking
+  - tools
+  - vision
+  estimated_vram_mb: null
+  context_length: 200000
+  max_output_tokens: 32000
+- name: embeddinggemma-2:740m
+  provider: ollama
+  worker_bindings:
+  - node_id: node-01
+    port: 11435
+  - node_id: node-01
+    port: 11434
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - embeddings
+  - vision
+  estimated_vram_mb: null
+  context_length: 256000
+  max_output_tokens: null
+- name: K9-Strata//home/fred/ai/gguf_models/Inkling-2-Mini/Inkling-2-Mini-UD-Q4_K_M.gguf
+  provider: K9-Strata
+  worker_ports: []
+  capabilities:
+  - chat
+  - thinking
+  - tools
+  - vision
+  estimated_vram_mb: null
+  context_length: 204800
+  max_output_tokens: 32000
+- name: M4-Strata//home/fred/ai/gguf_models/Inkling-2-Mini/Inkling-2-Mini-UD-Q4_K_M.gguf
+  provider: M4-Strata
+  worker_ports: []
+  capabilities:
+  - chat
+  - thinking
+  - tools
+  - vision
+  estimated_vram_mb: null
+  context_length: 204800
+  max_output_tokens: 32000
+- name: DeepSeek-V4.1-Flash
+  provider: AMD
+  worker_ports: []
+  capabilities:
+  - chat
+  - thinking
+  - tools
+  - vision
+  estimated_vram_mb: null
+  context_length: 1048576
+  max_output_tokens: 393216
+- name: GLM-5.3-Flash
+  provider: AMD
+  worker_ports: []
+  capabilities:
+  - chat
+  - thinking
+  - tools
+  - video
+  - vision
+  estimated_vram_mb: null
+  context_length: 1000000
+  max_output_tokens: 131072
+- name: Hy4-flash
+  provider: AMD
+  worker_ports: []
+  capabilities:
+  - chat
+  - thinking
+  - tools
+  - vision
+  estimated_vram_mb: null
+  context_length: 1048576
+  max_output_tokens: 65536
+- name: Inkling-2-Mini
+  provider: AMD
+  worker_ports: []
+  capabilities:
+  - chat
+  - thinking
+  - tools
+  - vision
+  estimated_vram_mb: null
+  context_length: 1048576
+  max_output_tokens: 65536
+- name: MiMo-V2.6-Flash
+  provider: AMD
+  worker_ports: []
+  capabilities:
+  - audio
+  - chat
+  - thinking
+  - tools
+  - video
+  - vision
+  estimated_vram_mb: null
+  context_length: 1048576
+  max_output_tokens: 131072
+- name: Qwen3.8-Flash-Next
+  provider: AMD
+  worker_ports: []
+  capabilities:
+  - chat
+  - thinking
+  - tools
+  - video
+  - vision
+  estimated_vram_mb: null
+  context_length: 1048576
+  max_output_tokens: 1048576
+- name: clef-flash:9b
+  provider: ollama
+  worker_bindings:
+  - node_id: node-01
+    port: 11434
+  capabilities:
+  - chat
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
+- name: gemma4:12b-it-qat
+  provider: ollama
+  worker_bindings:
+  - node_id: node-01
+    port: 11434
+  capabilities:
+  - audio
+  - chat
+  - thinking
+  - tools
+  - vision
+  estimated_vram_mb: null
+  context_length: 131072
+  max_output_tokens: null
+- name: lfm3-omni:2b
+  provider: ollama
+  worker_bindings:
+  - node_id: node-01
+    port: 11434
+  capabilities:
+  - chat
+  - vision
+  - audio
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
+- name: lfm3-vl:2b
+  provider: ollama
+  worker_bindings:
+  - node_id: node-01
+    port: 11434
+  capabilities:
+  - chat
+  - vision
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
+- name: mxbai-embed-large:latest
+  provider: ollama
+  worker_bindings:
+  - node_id: node-01
+    port: 11434
+  capabilities:
+  - embeddings
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
+- name: nemotron-3.5-bolt:74b-a9b
+  provider: ollama
+  worker_bindings:
+  - node_id: node-01
+    port: 11434
+  capabilities:
+  - chat
+  - vision
+  - tools
+  - thinking
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
+- name: nomic-embed-text:latest
+  provider: ollama
+  worker_bindings:
+  - node_id: node-01
+    port: 11434
+  capabilities:
+  - embeddings
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
+- name: qwen3-embedding:0.6b
+  provider: ollama
+  worker_bindings:
+  - node_id: node-01
+    port: 11434
+  capabilities:
+  - embeddings
+  - tools
+  - thinking
+  estimated_vram_mb: null
+  context_length: 40960
+  max_output_tokens: null
+- name: qwen3-embedding:4b
+  provider: ollama
+  worker_bindings:
+  - node_id: node-01
+    port: 11434
+  capabilities:
+  - embeddings
+  - tools
+  estimated_vram_mb: null
+  context_length: 40960
+  max_output_tokens: null
+- name: bge-m3:latest
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - embeddings
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
+- name: clef-flash:9b-mlx-bf16
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
+- name: gemma4:12b-mlx
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - audio
+  - chat
+  - vision
+  - tools
+  - thinking
+  estimated_vram_mb: null
+  context_length: 131072
+  max_output_tokens: null
+- name: gemma4:26b-mlx
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  - vision
+  - tools
+  - thinking
+  estimated_vram_mb: null
+  context_length: 131072
+  max_output_tokens: null
+- name: gemma4:31b-mlx
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  - vision
+  - tools
+  - thinking
+  estimated_vram_mb: null
+  context_length: 131072
+  max_output_tokens: null
+- name: gemma4:e2b-mlx
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - audio
+  - chat
+  - vision
+  - tools
+  - thinking
+  estimated_vram_mb: null
+  context_length: 131072
+  max_output_tokens: null
+- name: gemma4:e4b-mlx
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - audio
+  - chat
+  - vision
+  - tools
+  - thinking
+  estimated_vram_mb: null
+  context_length: 131072
+  max_output_tokens: null
+- name: glm-4.7-flash:q4_K_M
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  - thinking
+  - tools
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
+- name: glm-4.7-flash:q8_0
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  - thinking
+  - tools
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
+- name: glm-ocr:q8_0
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  - vision
+  - tools
+  estimated_vram_mb: null
+  context_length: 131072
+  max_output_tokens: null
+- name: gpt-oss:20b
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  - tools
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
+- name: laya:322m-multilingual-mlx-fp16
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
+- name: llama3.2-vision:11b
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  - vision
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
+- name: muse-glimmer:30b-mlx
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  - vision
+  - tools
+  - thinking
+  estimated_vram_mb: null
+  context_length: 131072
+  max_output_tokens: null
+- name: nemotron-3-nano:30b
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  - thinking
+  - tools
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
+- name: nemotron-cascade-2:30b
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  - thinking
+  - tools
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
+- name: north-mini-code-1.0:mlx-mxfp8
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  - thinking
+  - tools
+  estimated_vram_mb: null
+  context_length: 500000
+  max_output_tokens: null
+- name: north-mini-code-1.0:mlx-nvfp4
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  - thinking
+  - tools
+  estimated_vram_mb: null
+  context_length: 500000
+  max_output_tokens: null
+- name: qwen3-vl:32b
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  - vision
+  - tools
+  - thinking
+  estimated_vram_mb: null
+  context_length: 262144
+  max_output_tokens: null
+- name: qwen3.8:27b-mlx
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  - vision
+  - tools
+  - thinking
+  estimated_vram_mb: null
+  context_length: 262144
+  max_output_tokens: null
+- name: rnj-1:8b
+  provider: ollama
+  worker_bindings:
+  - node_id: node-mac-01
+    port: 11434
+  capabilities:
+  - chat
+  - tools
+  estimated_vram_mb: null
+  context_length: null
+  max_output_tokens: null
