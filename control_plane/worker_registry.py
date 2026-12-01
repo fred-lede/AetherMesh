@@ -89,6 +89,21 @@ class WorkerRegistry:
             record.metadata.pop("last_error", None)
             record.metadata.pop("last_error_at", None)
 
+    @staticmethod
+    def _model_key(name: Any) -> str:
+        return str(name or "").strip().removesuffix(":latest")
+
+    @staticmethod
+    def _verified_models(claimed: list[str], reported: Any) -> list[str]:
+        # A node_agent reports the models its worker actually serves (ollama /api/tags).
+        # Configured bindings stay authoritative only while the worker cannot report: an empty
+        # or missing list means "unknown", not "this worker has nothing".
+        reported_models = [str(name).strip() for name in reported if str(name or "").strip()] if isinstance(reported, list) else []
+        if not reported_models:
+            return claimed
+        available = {WorkerRegistry._model_key(name) for name in reported_models}
+        return [model for model in claimed if WorkerRegistry._model_key(model) in available]
+
     def register_node_workers(
         self,
         *,
@@ -140,11 +155,12 @@ class WorkerRegistry:
                 specific_key = f"{node_id}:{int(port)}"
                 fallback_key = str(int(port))
                 assignments = model_assignments or {}
-                record.models = list(assignments.get(specific_key, assignments.get(fallback_key, [])))
+                claimed_models = list(assignments.get(specific_key, assignments.get(fallback_key, [])))
 
                 runtime_map = node_metadata.get("worker_runtime", {}) if isinstance(node_metadata, dict) else {}
                 runtime = runtime_map.get(str(int(port)), {}) if isinstance(runtime_map, dict) else {}
                 if isinstance(runtime, dict):
+                    record.models = self._verified_models(claimed_models, runtime.get("available_models"))
                     record.metadata.update(runtime)
 
                 registered.append(record.to_dict())

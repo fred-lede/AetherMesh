@@ -3,7 +3,47 @@ from __future__ import annotations
 import json
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+from providers.base import ProviderError
 from providers.ollama_adapter import OllamaAdapter
+
+
+def test_missing_model_fails_fast_without_retrying() -> None:
+    response = MagicMock(status_code=404)
+    response.text = '{"error":"model \'gemma4:e4b\' not found"}'
+
+    with (
+        patch("providers.ollama_adapter.get_session") as get_session,
+        patch("providers.ollama_adapter.settings.ollama_evict_on_model_switch", False),
+    ):
+        get_session.return_value.post.return_value = response
+        adapter = OllamaAdapter("http://127.0.0.1:31434", worker={"worker_id": "node-01:31434"})
+        with pytest.raises(ProviderError) as raised:
+            adapter._post_chat_with_retry({"model": "gemma4:e4b"}, stream=False)
+
+    assert get_session.return_value.post.call_count == 1
+    assert raised.value.status_code == 404
+    assert raised.value.code == "model_not_found"
+
+
+def test_transient_failure_still_retries_before_raising() -> None:
+    response = MagicMock(status_code=503)
+    response.text = "engine is busy"
+
+    with (
+        patch("providers.ollama_adapter.get_session") as get_session,
+        patch("providers.ollama_adapter.settings.ollama_evict_on_model_switch", False),
+        patch("providers.ollama_adapter.time.sleep") as sleep,
+    ):
+        get_session.return_value.post.return_value = response
+        adapter = OllamaAdapter("http://127.0.0.1:31436", worker={"worker_id": "node-01:31436"})
+        with pytest.raises(ProviderError) as raised:
+            adapter._post_chat_with_retry({"model": "gemma4:e4b"}, stream=False)
+
+    assert get_session.return_value.post.call_count == 5
+    assert sleep.call_count == 4
+    assert raised.value.code == "provider_overloaded"
 
 
 def test_stream_uses_configured_read_timeout() -> None:

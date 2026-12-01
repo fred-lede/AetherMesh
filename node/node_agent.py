@@ -96,6 +96,7 @@ class NodeAgent:
                 "ps_models": [],
                 "ps_model_vram_mb": {},
                 "processors": [],
+                "available_models": [],
                 "error": None,
             }
             try:
@@ -144,6 +145,27 @@ class NodeAgent:
                     entry["error"] = f"/api/ps status={response.status_code}"
             except requests.RequestException as exc:
                 entry["error"] = str(exc)
+
+            # /api/tags is what the worker can actually load; /api/ps only shows what is loaded
+            # right now. The control plane prunes configured model claims against this list.
+            try:
+                tags_response = requests.get(f"http://127.0.0.1:{port}/api/tags", timeout=2)
+                if tags_response.ok:
+                    payload = tags_response.json()
+                    models = payload.get("models", []) if isinstance(payload, dict) else []
+                    entry["available_models"] = sorted(
+                        {
+                            str(item.get("name") or item.get("model") or "").strip()
+                            for item in models
+                            if isinstance(item, dict)
+                        }
+                        - {""}
+                    )
+                else:
+                    entry["available_models"] = []
+            except (requests.RequestException, ValueError):
+                entry["available_models"] = []
+
             runtime[str(port)] = entry
         return runtime
 

@@ -297,10 +297,16 @@ class OllamaAdapter(ProviderAdapter):
                     continue
                 raise ProviderError(f"Ollama transient failure after {attempts} attempts: {response.text}", status_code=response.status_code, code="provider_overloaded")
 
-            if attempt < attempts:
-                LOGGER.warning("Ollama non-retryable %s attempt %s/%s, retry", response.status_code, attempt, attempts)
-                continue
-            raise ProviderError(f"Ollama non-retryable failure after {attempts} attempts: {response.text}", status_code=response.status_code, code="provider_error")
+            # A rejected request (404 missing model, 400 bad payload, ...) is permanent for this
+            # worker: retrying the identical body only wastes the attempt budget and trips the
+            # circuit breaker, so fail immediately and let the caller pick another candidate.
+            error_code = "model_not_found" if "not found" in str(response.text or "").lower() else "provider_error"
+            LOGGER.warning("Ollama rejected the request (%s, code=%s): %.200s", response.status_code, error_code, response.text)
+            raise ProviderError(
+                f"Ollama rejected the request ({response.status_code}): {response.text}",
+                status_code=response.status_code,
+                code=error_code,
+            )
 
         raise ProviderError(
             last_error or f"Ollama request failed after {attempts} attempts",

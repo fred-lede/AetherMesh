@@ -84,7 +84,10 @@ def test_routing_skips_exact_local_model_when_required_capability_missing() -> N
     )
 
 
-def test_openai_resolver_uses_capability_fallback_before_dispatch() -> None:
+def test_openai_resolver_uses_capability_fallback_before_dispatch(monkeypatch) -> None:
+    # node_hosts comes from config/cluster.yaml on a real cluster; pin it so the test
+    # asserts the resolver's behaviour instead of the machine's LAN address.
+    monkeypatch.setattr("config.settings.Settings.node_hosts", lambda self: {})
     service = RouterService()
     service.registry = {
         "models": [
