@@ -690,10 +690,11 @@
             <td class="mono">${escapeHtml(event.served_model || '')}</td>
             <td class="${reasonClass}">${escapeHtml(event.reason || '')}</td>
             <td class="mono">${escapeHtml(event.worker || event.provider || '-')}</td>
+            <td class="mono">${escapeHtml(String(event.router || '').replace(/^https?:\/\//, ''))}</td>
             <td>${event.timestamp ? timeAgo(event.timestamp) : '-'}</td>
           </tr>
         `;
-        }).join('') || '<tr><td colspan="5">No substitutions recorded. Every request was served by the model it asked for.</td></tr>';
+        }).join('') || '<tr><td colspan="6">No substitutions recorded. Every request was served by the model it asked for.</td></tr>';
 
         gpusTable.innerHTML = (data.gpus || []).map(gpu => {
           const utilization = Number(gpu.utilization || 0);

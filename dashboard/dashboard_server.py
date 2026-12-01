@@ -694,24 +694,46 @@ def _router_rerank_pool() -> list[dict[str, Any]]:
 def _router_model_fallbacks(limit: int = 25) -> dict[str, Any]:
     """Substitution events live only in the router process that served the request."""
     empty = {"substitutions": 0, "pairs": []}
-    try:
-        response = get_session().get(
-            f"{ROUTER_BASE_URL}/api/model-fallbacks",
-            params={"limit": limit},
-            headers={"x-api-key": _router_api_key()},
-            timeout=5,
-        )
-        if response.ok:
+    events: list[dict[str, Any]] = []
+    pairs: dict[tuple[str, str], int] = {}
+    substitutions = 0
+    for base_url in {ROUTER_BASE_URL, settings.anthropic_router_url}:
+        try:
+            response = get_session().get(
+                f"{base_url}/api/model-fallbacks",
+                params={"limit": limit},
+                headers={"x-api-key": _router_api_key()},
+                timeout=5,
+            )
+            if not response.ok:
+                continue
             payload = response.json() or {}
-            summary = payload.get("summary")
-            events = payload.get("events")
-            return {
-                "summary": summary if isinstance(summary, dict) else empty,
-                "events": [entry for entry in events if isinstance(entry, dict)] if isinstance(events, list) else [],
-            }
-    except (requests.RequestException, ValueError):
-        LOGGER.debug("router model fallbacks unavailable", exc_info=True)
-    return {"summary": empty, "events": []}
+        except (requests.RequestException, ValueError):
+            LOGGER.debug("router model fallbacks unavailable (%s)", base_url, exc_info=True)
+            continue
+        summary = payload.get("summary") if isinstance(payload.get("summary"), dict) else {}
+        substitutions += int(summary.get("substitutions", 0) or 0)
+        for pair in summary.get("pairs") or []:
+            if not isinstance(pair, dict):
+                continue
+            key = (str(pair.get("requested_model", "")), str(pair.get("served_model", "")))
+            pairs[key] = pairs.get(key, 0) + int(pair.get("count", 0) or 0)
+        raw_events = payload.get("events")
+        if isinstance(raw_events, list):
+            for entry in raw_events:
+                if isinstance(entry, dict):
+                    events.append({**entry, "router": base_url})
+    events.sort(key=lambda entry: float(entry.get("timestamp", 0.0) or 0.0), reverse=True)
+    merged_pairs = [
+        {"requested_model": requested, "served_model": served, "count": count}
+        for (requested, served), count in sorted(pairs.items(), key=lambda item: item[1], reverse=True)
+    ]
+    if not events and not merged_pairs:
+        return {"summary": empty, "events": []}
+    return {
+        "summary": {"substitutions": substitutions, "pairs": merged_pairs},
+        "events": events[:limit],
+    }
 
 
 def _enrich_pool_entries(entries: list[dict[str, Any]], worker_index: dict[tuple[str, int], dict[str, Any]]) -> list[dict[str, Any]]:

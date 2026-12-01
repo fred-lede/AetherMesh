@@ -41,6 +41,7 @@ from router.anthropic.messages_adapter import create_messages_routes
 from router.providers_admin_router import router as providers_admin_router
 from router.skills_router import skills_router
 from runtime.skills.skill_registry import skill_registry
+from router.openai.model_fallbacks import create_model_fallback_route
 
 anthropic_service = AnthropicRouter()
 logger = logging.getLogger("anthropic_router")
@@ -91,6 +92,11 @@ def metrics_providers() -> dict[str, Any]:
 @app.get("/api/metrics/provider-diagnostics")
 def metrics_provider_diagnostics() -> dict[str, Any]:
     return {"providers": request_metrics.get_provider_diagnostics()}
+
+
+@app.get("/api/model-fallbacks")
+def model_fallbacks(limit: int = 50) -> dict[str, Any]:
+    return create_model_fallback_route()(limit=limit)
 
 
 @app.get("/health")

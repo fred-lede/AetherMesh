@@ -11,6 +11,7 @@ from router.openai.model_fallbacks import create_model_fallback_route
 from runtime.observability import model_fallbacks
 from runtime.observability.model_fallbacks import ModelFallbackRecorder
 from runtime.orchestration import openai_handler
+from runtime.orchestration import routing_engine as routing_engine_module
 from runtime.orchestration.openai_handler import RouterService
 
 
@@ -40,6 +41,7 @@ def _clean_recorder(monkeypatch: MonkeyPatch) -> ModelFallbackRecorder:
     monkeypatch.setattr(model_fallbacks, "model_fallback_recorder", recorder)
     monkeypatch.setattr(openai_handler, "model_fallback_recorder", recorder)
     monkeypatch.setattr(route_module, "model_fallback_recorder", recorder)
+    monkeypatch.setattr(routing_engine_module, "model_fallback_recorder", recorder)
     return recorder
 
 
@@ -184,18 +186,26 @@ def test_chat_route_omits_the_header_when_nothing_changed(monkeypatch: MonkeyPat
 def test_dashboard_surfaces_router_substitutions(monkeypatch: MonkeyPatch) -> None:
     from dashboard import dashboard_server
 
-    payload = {
-        "summary": {"substitutions": 3, "pairs": [{"requested_model": "gemma4:31b", "served_model": "qwen3.5:9b", "count": 3}]},
-        "events": [{"requested_model": "gemma4:31b", "served_model": "qwen3.5:9b", "reason": "fallback_chain", "worker": "node-01:11435", "timestamp": 1796096587.0}],
-    }
-    response = _fake_response(payload)
-    response.ok = True
-    monkeypatch.setattr(dashboard_server, "get_session", lambda: MagicMock(get=lambda *args, **kwargs: response))
+    def _payload(requested: str, served: str, count: int, timestamp: float) -> dict:
+        return {
+            "summary": {"substitutions": count, "pairs": [{"requested_model": requested, "served_model": served, "count": count}]},
+            "events": [{"requested_model": requested, "served_model": served, "reason": "fallback_chain", "worker": "node-01:11435", "timestamp": timestamp}],
+        }
+
+    def _get(url: str, *args, **kwargs):
+        response = _fake_response(_payload("gemma4:31b", "qwen3.5:9b", 3, 1796096587.0))
+        if "8002" in url:
+            response = _fake_response(_payload("gemma4:31b", "gemma4:e2b", 2, 1796096987.0))
+        response.ok = True
+        return response
+
+    monkeypatch.setattr(dashboard_server, "get_session", lambda: MagicMock(get=_get))
     monkeypatch.setattr(dashboard_server, "_router_api_key", lambda: "key")
 
     fetched = dashboard_server._router_model_fallbacks()
-    assert fetched["summary"]["substitutions"] == 3
-    assert fetched["events"][0]["served_model"] == "qwen3.5:9b"
+    assert fetched["summary"]["substitutions"] == 5
+    assert fetched["events"][0]["served_model"] == "gemma4:e2b"
+    assert {entry["served_model"] for entry in fetched["events"]} == {"qwen3.5:9b", "gemma4:e2b"}
 
     alerts = dashboard_server._build_alerts(
         nodes=[{"node_id": "node-01", "status": "healthy"}],
