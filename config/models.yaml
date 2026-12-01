@@ -229,6 +229,7 @@ models:
     port: 11434
   capabilities:
   - embeddings
+  - tools
   estimated_vram_mb: null
   context_length: 40960
   max_output_tokens: null
@@ -1133,7 +1134,6 @@ models:
     port: 11434
   capabilities:
   - chat
-  - tools
   estimated_vram_mb: null
   context_length: null
   max_output_tokens: null
