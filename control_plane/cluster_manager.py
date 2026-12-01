@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from ai_queue.redis_queue import RedisTaskQueue
 from cluster.gpu_discovery import discover_gpus
-from config.settings import settings
+from config.settings import settings as _settings
 from metrics.metrics import metrics_store
 
 LOGGER = logging.getLogger("aiih.cluster")
@@ -81,11 +81,11 @@ class ClusterManager:
     def __init__(self) -> None:
         self.node_registry = NodeRegistry()
         self.worker_registry = WorkerRegistry()
-        self.task_queue = RedisTaskQueue(settings.redis_url)
+        self.task_queue = RedisTaskQueue(_settings.redis_url)
         self.scheduler = Scheduler(
             self.worker_registry,
             self.task_queue,
-            max_worker_queue_size=settings.max_worker_queue_size,
+            max_worker_queue_size=_settings.max_worker_queue_size,
         )
         self._stop_event = threading.Event()
         self._maintenance_thread: threading.Thread | None = None
@@ -98,15 +98,15 @@ class ClusterManager:
         def _loop() -> None:
             while not self._stop_event.is_set():
                 self.run_maintenance_cycle()
-                time.sleep(max(settings.heartbeat_interval_s, 5))
+                time.sleep(max(_settings.heartbeat_interval_s, 5))
 
         self._maintenance_thread = threading.Thread(target=_loop, daemon=True)
         self._maintenance_thread.start()
 
     def run_maintenance_cycle(self) -> list[dict[str, Any]]:
         """Run one maintenance pass: prune stale nodes/workers, requeue, prune tasks."""
-        self.node_registry.remove_stale(settings.stale_after_s)
-        stale_workers = self.worker_registry.remove_stale_workers(settings.stale_after_s, settings.max_worker_queue_size)
+        self.node_registry.remove_stale(_settings.stale_after_s)
+        stale_workers = self.worker_registry.remove_stale_workers(_settings.stale_after_s, _settings.max_worker_queue_size)
         # Process stale workers
         for worker_info in stale_workers:
             worker_id = worker_info.get("worker_id")
@@ -138,11 +138,11 @@ class ClusterManager:
         self._stop_event.set()
 
     def run_scheduled_prune(self) -> dict[str, Any] | None:
-        if not settings.task_prune_enabled:
+        if not _settings.task_prune_enabled:
             return None
 
         now = datetime.datetime.now()
-        if now.hour != settings.task_prune_hour or now.minute != settings.task_prune_minute:
+        if now.hour != _settings.task_prune_hour or now.minute != _settings.task_prune_minute:
             return None
 
         today = now.strftime("%Y-%m-%d")
@@ -150,8 +150,8 @@ class ClusterManager:
             return None
 
         result = self.prune_tasks(
-            statuses=settings.task_prune_statuses,
-            older_than_hours=settings.task_retention_hours,
+            statuses=_settings.task_prune_statuses,
+            older_than_hours=_settings.task_retention_hours,
             limit=10000,
         )
         result["auto"] = True
@@ -159,7 +159,7 @@ class ClusterManager:
         return result
 
     def prune_tasks(self, *, statuses: list[str], older_than_hours: int, limit: int) -> dict[str, Any]:
-        chosen_statuses = set(statuses) if statuses else set(settings.task_prune_statuses)
+        chosen_statuses = set(statuses) if statuses else set(_settings.task_prune_statuses)
         older_than_s = max(int(older_than_hours), 0) * 3600
         result = self.task_queue.prune_tasks(
             statuses=chosen_statuses,
@@ -173,7 +173,7 @@ class ClusterManager:
         return result
 
     def model_assignments(self) -> dict[str, list[str]]:
-        registry = settings.model_registry()
+        registry = _settings.model_registry()
         assignments: dict[str, list[str]] = {}
         for model in registry.get("models", []):
             model_name = str(model.get("name", ""))
@@ -219,17 +219,49 @@ class ClusterManager:
     @staticmethod
     def _record_model_vram_profiles(metadata: dict[str, Any]) -> None:
         runtime = metadata.get("worker_runtime", {}) if isinstance(metadata, dict) else {}
-        samples: dict[str, int] = {}
+        samples: dict[str, Any] = {}
         if isinstance(runtime, dict):
             for entry in runtime.values():
-                model_vram = entry.get("ps_model_vram_mb", {}) if isinstance(entry, dict) else {}
-                if isinstance(model_vram, dict):
-                    for name, vram_mb in model_vram.items():
+                if not isinstance(entry, dict):
+                    continue
+                model_vram = entry.get("ps_model_vram_mb", {})
+                if not isinstance(model_vram, dict):
+                    continue
+                model_delta = entry.get("ps_model_delta_mb", {})
+                for name, vram_mb in model_vram.items():
+                    try:
+                        key = str(name)
+                        base = max(samples.get(key, 0), int(vram_mb))
+                        samples[key] = base
+                    except (TypeError, ValueError):
+                        continue
+                if isinstance(model_delta, dict) and model_delta:
+                    # The node agent publishes the nvidia-smi/Ollama gap per
+                    # model; fold it in so admission sees the real footprint.
+                    for name, delta_mb in model_delta.items():
                         try:
-                            samples[str(name)] = max(samples.get(str(name), 0), int(vram_mb))
+                            key = str(name)
+                            base_vram = 0
+                            try:
+                                base_vram = max(0, int(samples.get(key, 0)))
+                            except (TypeError, ValueError):
+                                base_vram = 0
+                            existing = samples.get(key)
+                            if isinstance(existing, dict):
+                                existing["vram_mb"] = max(
+                                    int(existing.get("vram_mb", 0)), base_vram
+                                )
+                                existing["device_delta_mb"] = max(
+                                    int(existing.get("device_delta_mb", 0)), int(delta_mb)
+                                )
+                            else:
+                                samples[key] = {
+                                    "vram_mb": base_vram,
+                                    "device_delta_mb": int(delta_mb),
+                                }
                         except (TypeError, ValueError):
                             continue
-        settings.record_model_vram_profiles(samples)
+        _settings.record_model_vram_profiles(samples)
 
     def aggregate_gpus(self) -> list[dict[str, Any]]:
         nodes = self.node_registry.list_nodes()
@@ -435,5 +467,5 @@ def cluster_metrics() -> dict[str, Any]:
 
 @app.get("/cluster/models")
 def cluster_models() -> dict[str, Any]:
-    registry = settings.model_registry()
+    registry = _settings.model_registry()
     return {"models": registry.get("models", [])}

@@ -224,29 +224,78 @@ class Settings:
                     pass
                 break
         profiles = self._load_model_vram_profiles()
+        entry = profiles.get(model_name, {})
+        learned_mb = 0
         try:
-            return max(0, int(profiles.get(model_name, {}).get("vram_mb", 0)))
+            learned_mb = max(0, int(entry.get("vram_mb", 0)))
         except (AttributeError, TypeError, ValueError):
+            learned_mb = 0
+        if learned_mb <= 0:
             return 0
+        delta_mb = 0
+        try:
+            delta_mb = int(entry.get("device_delta_mb", 0))
+        except (TypeError, ValueError):
+            delta_mb = 0
+        # Learned profiles come from Ollama /api/ps size_vram, which under-reports
+        # the real resident footprint of CUDA workers. Add the device delta (when
+        # the node agent supplied one) on top of the learned value; a profile
+        # without a delta keeps the configured reserve so admission stays safe
+        # even if Ollama is under-reporting.
+        if delta_mb > 0:
+            return learned_mb + delta_mb
+        return learned_mb + max(0, self.vram_reserve_mb)
 
-    def record_model_vram_profiles(self, profiles: dict[str, int]) -> None:
-        normalized: dict[str, int] = {}
-        for name, vram_mb in profiles.items():
-            try:
-                parsed_vram_mb = int(vram_mb)
-            except (TypeError, ValueError):
-                continue
-            if str(name).strip() and parsed_vram_mb > 0:
-                normalized[str(name)] = parsed_vram_mb
+    def record_model_vram_profiles(self, profiles: dict[str, int | dict[str, Any]]) -> None:
+        """Record observed per-model VRAM usage.
+
+        Values are either a plain MB number (Ollama ``size_vram``) or a dict
+        carrying ``vram_mb`` plus an optional ``device_delta_mb`` — the gap
+        between what Ollama reports and what the worker actually occupies
+        (CUDA workers are reported low). Dict entries replace plain ones;
+        plain entries do not clobber a recorded device delta.
+        """
+        normalized: dict[str, dict[str, Any]] = {}
+        now = int(time.time())
+        for name, value in profiles.items():
+            if isinstance(value, dict):
+                vram_mb = value.get("vram_mb")
+                delta_mb = value.get("device_delta_mb")
+                try:
+                    vram_mb = int(vram_mb)
+                    delta_mb = int(delta_mb)
+                except (TypeError, ValueError):
+                    continue
+                if str(name).strip() and vram_mb > 0:
+                    entry = {"vram_mb": vram_mb, "device_delta_mb": max(0, delta_mb), "updated_at": now}
+                    normalized[str(name)] = entry
+            else:
+                try:
+                    parsed_vram_mb = int(value)
+                except (TypeError, ValueError):
+                    continue
+                if not (str(name).strip() and parsed_vram_mb > 0):
+                    continue
+                # Preserve a previously recorded device delta when only a plain
+                # observation arrives.
+                existing = self._load_model_vram_profiles().get(str(name), {})
+                delta_mb = 0
+                try:
+                    delta_mb = int(existing.get("device_delta_mb", 0))
+                except (TypeError, ValueError):
+                    delta_mb = 0
+                entry = {"vram_mb": parsed_vram_mb}
+                if delta_mb > 0:
+                    entry["device_delta_mb"] = delta_mb
+                entry["updated_at"] = now
+                normalized[str(name)] = entry
         if not normalized:
             return
         path = self.config_path("model_vram_profiles.json")
         with _MODEL_VRAM_PROFILE_LOCK:
             current = self._load_model_vram_profiles()
-            now = int(time.time())
             changed = False
-            for name, vram_mb in normalized.items():
-                entry = {"vram_mb": vram_mb, "updated_at": now}
+            for name, entry in normalized.items():
                 if current.get(name) != entry:
                     current[name] = entry
                     changed = True

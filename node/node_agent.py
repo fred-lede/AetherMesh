@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import socket
+import subprocess
 import threading
 import time
 from typing import Any
@@ -87,6 +88,57 @@ class NodeAgent:
                 continue
         return ports
 
+    _GPU_RUNTIME_OBSERVED: dict[tuple[int, str], int] = {}
+
+    @classmethod
+    def _gpu_resident_total_mb(cls) -> int:
+        """Total resident memory across this node's CUDA devices (nvidia-smi).
+
+        Ollama's /api/ps ``size_vram`` is the allocation llama.cpp requested,
+        not the resident footprint (the CUDA runtime reserves compute
+        headroom). nvidia-smi's per-device ``memory.used`` reflects the real
+        reservation. Returns 0 when nvidia-smi is unavailable.
+        """
+        try:
+            result = subprocess.run(
+                [
+                    "nvidia-smi",
+                    "--query-gpu=memory.used",
+                    "--format=csv,noheader,nounits",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            if result.returncode != 0:
+                return 0
+            total = 0
+            for line in result.stdout.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    total += max(0, int(line.split(",")[0].strip()))
+                except ValueError:
+                    continue
+            return total
+        except (OSError, subprocess.SubprocessError):
+            return 0
+
+    @classmethod
+    def _gpu_runtime_delta_mb(cls, port: int, model: str, reported_mb: int) -> int:
+        """Gap between nvidia-smi resident memory and Ollama-reported memory.
+
+        The gap is the per-worker share of the device's compute headroom. We
+        cache it so it is stable across heartbeats; without a prior nvidia-smi
+        observation there is nothing to compare against.
+        """
+        observed = cls._gpu_resident_total_mb()
+        if observed <= 0:
+            return cls._GPU_RUNTIME_OBSERVED.get((port, model), 0)
+        cls._GPU_RUNTIME_OBSERVED[(port, model)] = max(0, observed - reported_mb)
+        return cls._GPU_RUNTIME_OBSERVED[(port, model)]
+
     def discover_worker_runtime(self, ports: list[int]) -> dict[str, Any]:
         runtime: dict[str, Any] = {}
         for port in ports:
@@ -95,6 +147,7 @@ class NodeAgent:
                 "ps_count": 0,
                 "ps_models": [],
                 "ps_model_vram_mb": {},
+                "ps_model_delta_mb": {},
                 "processors": [],
                 "available_models": [],
                 "error": None,
@@ -106,6 +159,7 @@ class NodeAgent:
                     models = payload.get("models", []) if isinstance(payload, dict) else []
                     ps_models: list[str] = []
                     ps_model_vram_mb: dict[str, int] = {}
+                    ps_model_delta_mb: dict[str, int] = {}
                     processors: list[str] = []
                     for item in models:
                         if not isinstance(item, dict):
@@ -113,10 +167,12 @@ class NodeAgent:
                         name = str(item.get("name") or item.get("model") or "").strip()
                         if name:
                             ps_models.append(name)
+                            reported_mb = 0
                             try:
                                 size_vram = int(item.get("size_vram", 0) or 0)
                                 if size_vram > 0:
-                                    ps_model_vram_mb[name] = round(size_vram / (1024 * 1024))
+                                    reported_mb = round(size_vram / (1024 * 1024))
+                                    ps_model_vram_mb[name] = reported_mb
                             except (TypeError, ValueError):
                                 pass
                         processor = str(item.get("processor") or "").strip()
@@ -137,10 +193,36 @@ class NodeAgent:
 
                         if processor:
                             processors.append(processor)
+
+                        # GPU workers are under-reported by Ollama /api/ps
+                        # (llama.cpp reports its allocation, not the real
+                        # resident footprint). Compare against the last
+                        # nvidia-smi observation for this worker and publish
+                        # the delta so the control plane can add it to the
+                        # learned estimate at admission time.
+                        if reported_mb > 0 and processor == "GPU":
+                            delta = self._gpu_runtime_delta_mb(port, name, reported_mb)
+                            if delta > 0:
+                                ps_model_delta_mb[name] = delta
                     entry["ps_count"] = len(models)
                     entry["ps_models"] = sorted(set(ps_models))
-                    entry["ps_model_vram_mb"] = ps_model_vram_mb
                     entry["processors"] = sorted(set(processors))
+                    # The delta is only meaningful for GPU workers; a CPU-only
+                    # worker must never carry one. When a delta is present we
+                    # report learned = observed + delta so the control plane's
+                    # per-model max() picks up the real resident footprint
+                    # (nvidia-smi) instead of the under-reported size_vram.
+                    entry["ps_model_delta_mb"] = (
+                        ps_model_delta_mb if "GPU" in entry["processors"] else {}
+                    )
+                    if "GPU" in entry["processors"] and ps_model_delta_mb:
+                        entry["ps_model_vram_mb"] = {
+                            name: ps_model_vram_mb.get(name, 0) + ps_model_delta_mb.get(name, 0)
+                            for name in ps_model_delta_mb
+                        }
+                        for name, value in ps_model_vram_mb.items():
+                            if name not in entry["ps_model_vram_mb"]:
+                                entry["ps_model_vram_mb"][name] = value
                 else:
                     entry["error"] = f"/api/ps status={response.status_code}"
             except requests.RequestException as exc:

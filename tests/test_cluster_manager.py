@@ -93,3 +93,27 @@ def test_registered_worker_exposes_gpu_free_vram() -> None:
     assert registered[0]["gpu_memory"] == 23040
     assert registered[0]["gpu_memory_used_mb"] == 21232
     assert registered[0]["gpu_memory_free_mb"] == 1808
+
+
+def test_record_model_vram_profiles_folds_device_delta(tmp_path, monkeypatch) -> None:
+    from config.settings import Settings
+    import control_plane.cluster_manager as cm_module
+
+    settings = Settings(config_dir=tmp_path, vram_reserve_mb=4096)
+    monkeypatch.setattr(cm_module, "_settings", settings)
+
+    metadata = {"worker_runtime": {"11434": {
+        "ps_model_vram_mb": {"test-model": 1000, "no-delta-model": 2000},
+        "ps_model_delta_mb": {"test-model": 500},
+    }}}
+    cm_module.ClusterManager._record_model_vram_profiles(metadata)
+
+    profiles = settings._load_model_vram_profiles()
+    assert profiles["test-model"]["vram_mb"] == 1000
+    assert profiles["test-model"]["device_delta_mb"] == 500
+    # Model without a recorded delta keeps the reserve path.
+    assert profiles["no-delta-model"]["vram_mb"] == 2000
+    assert "device_delta_mb" not in profiles["no-delta-model"]
+    # Estimate: learned + delta when delta present, learned + reserve otherwise.
+    assert settings.model_vram_estimate_mb("test-model") == 1500
+    assert settings.model_vram_estimate_mb("no-delta-model") == 6096
