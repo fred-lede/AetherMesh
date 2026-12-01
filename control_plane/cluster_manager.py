@@ -25,6 +25,8 @@ class GPUModel(BaseModel):
     id: int
     name: str
     memory: int
+    memory_used_mb: int = 0
+    memory_free_mb: int | None = None
     utilization: float = 0.0
     temperature: float = 0.0
     power_watts: float = 0.0
@@ -95,37 +97,42 @@ class ClusterManager:
 
         def _loop() -> None:
             while not self._stop_event.is_set():
-                self.node_registry.remove_stale(settings.stale_after_s)
-                stale_workers = self.worker_registry.remove_stale_workers(settings.stale_after_s, settings.max_worker_queue_size)
-                # Process stale workers
-                for worker_info in stale_workers:
-                    worker_id = worker_info.get("worker_id")
-                    worker = self.worker_registry.get_worker(worker_id)
-                    if worker:
-                        metrics_store.set_worker_usage(
-                            worker_id,
-                            node_id=worker["node_id"],
-                            gpu_utilization=float(worker.get("gpu_utilization", 0.0)),
-                            queue_size=int(worker.get("queue_size", 0)),
-                            status="dead",
-                        )
-                        LOGGER.warning(f"Worker {worker_id} marked dead, queue_size={worker_info.get('queue_size')}")
-
-                # Try to requeue pending tasks from dead workers
-                if stale_workers:
-                    try:
-                        requeued = self.manager.scheduler.requeue_pending_tasks()
-                        if requeued > 0:
-                            LOGGER.info(f"Requeued {requeued} tasks from dead workers")
-                    except Exception as e:
-                        LOGGER.error(f"Error requeueing tasks: {e}")
-
-                self.run_scheduled_prune()
-                metrics_store.set_queue_length(self.task_queue.length())
+                self.run_maintenance_cycle()
                 time.sleep(max(settings.heartbeat_interval_s, 5))
 
         self._maintenance_thread = threading.Thread(target=_loop, daemon=True)
         self._maintenance_thread.start()
+
+    def run_maintenance_cycle(self) -> list[dict[str, Any]]:
+        """Run one maintenance pass: prune stale nodes/workers, requeue, prune tasks."""
+        self.node_registry.remove_stale(settings.stale_after_s)
+        stale_workers = self.worker_registry.remove_stale_workers(settings.stale_after_s, settings.max_worker_queue_size)
+        # Process stale workers
+        for worker_info in stale_workers:
+            worker_id = worker_info.get("worker_id")
+            worker = self.worker_registry.get_worker(worker_id)
+            if worker:
+                metrics_store.set_worker_usage(
+                    worker_id,
+                    node_id=worker["node_id"],
+                    gpu_utilization=float(worker.get("gpu_utilization", 0.0)),
+                    queue_size=int(worker.get("queue_size", 0)),
+                    status="dead",
+                )
+                LOGGER.warning(f"Worker {worker_id} marked dead, queue_size={worker_info.get('queue_size')}")
+
+        # Try to requeue pending tasks from dead workers
+        if stale_workers:
+            try:
+                requeued = self.scheduler.requeue_pending_tasks()
+                if requeued > 0:
+                    LOGGER.info(f"Requeued {requeued} tasks from dead workers")
+            except Exception as e:
+                LOGGER.error(f"Error requeueing tasks: {e}")
+
+        self.run_scheduled_prune()
+        metrics_store.set_queue_length(self.task_queue.length())
+        return stale_workers
 
     def stop_background_tasks(self) -> None:
         self._stop_event.set()

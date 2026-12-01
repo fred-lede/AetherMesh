@@ -93,6 +93,18 @@ class Scheduler:
     def _has_vram_capacity(self, worker: dict[str, Any], model: str) -> bool:
         if not settings.vram_admission_enabled:
             return True
+
+        metadata = worker.get("metadata", {})
+        loaded_vram = metadata.get("ps_model_vram_mb", {}) if isinstance(metadata, dict) else {}
+        loaded_vram = loaded_vram if isinstance(loaded_vram, dict) else {}
+        loaded_mb = sum(int(value or 0) for value in loaded_vram.values())
+        requested_loaded = any(_same_model(str(name), model) for name in loaded_vram)
+
+        # Switching models on a worker that is still serving another model evicts
+        # that model; block it even when the incoming model has no VRAM estimate.
+        if loaded_vram and not requested_loaded and int(worker.get("queue_size", 0)) > 0:
+            return False
+
         required_mb = self._estimated_vram_mb(model)
         if required_mb <= 0:
             return True
@@ -100,26 +112,29 @@ class Scheduler:
         gpu_memory_mb = int(worker.get("gpu_memory", 0) or 0)
         if gpu_memory_mb <= 0:
             return True
-        metadata = worker.get("metadata", {})
-        loaded_vram = metadata.get("ps_model_vram_mb", {}) if isinstance(metadata, dict) else {}
-        loaded_vram = loaded_vram if isinstance(loaded_vram, dict) else {}
-        loaded_mb = sum(int(value or 0) for value in loaded_vram.values())
-        requested_loaded = any(_same_model(str(name), model) for name in loaded_vram)
+
         reserve_mb = max(0, settings.vram_reserve_mb)
+        free_mb = self._free_vram_mb(worker)
 
         if requested_loaded:
             return loaded_mb + reserve_mb <= gpu_memory_mb
-        if loaded_vram and int(worker.get("queue_size", 0)) > 0:
-            return False
-        return required_mb + reserve_mb <= gpu_memory_mb
+        if free_mb is None:
+            return required_mb + reserve_mb <= gpu_memory_mb
+        return required_mb + reserve_mb <= free_mb
+
+    @staticmethod
+    def _free_vram_mb(worker: dict[str, Any]) -> int | None:
+        free_memory = worker.get("gpu_memory_free_mb")
+        if free_memory is None:
+            return None
+        try:
+            return max(0, int(free_memory))
+        except (TypeError, ValueError):
+            return None
 
     @staticmethod
     def _estimated_vram_mb(model: str) -> int:
         return settings.model_vram_estimate_mb(model)
-
-
-def _same_model(left: str, right: str) -> bool:
-    return left == right or left.removesuffix(":latest") == right.removesuffix(":latest")
 
     def requeue_pending_tasks(self, max_retries: int = 3) -> int:
         """
@@ -184,3 +199,7 @@ def _same_model(left: str, right: str) -> bool:
 
             # Layer 5: Error
             raise exc
+
+
+def _same_model(left: str, right: str) -> bool:
+    return left == right or left.removesuffix(":latest") == right.removesuffix(":latest")

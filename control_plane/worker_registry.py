@@ -18,6 +18,8 @@ class WorkerRecord:
     gpu_id: int
     gpu_name: str
     gpu_memory: int
+    gpu_memory_used_mb: int = 0
+    gpu_memory_free_mb: int | None = None
     gpu_utilization: float = 0.0
     temperature: float = 0.0
     queue_size: int = 0
@@ -43,6 +45,8 @@ class WorkerRecord:
             "gpu_id": self.gpu_id,
             "gpu_name": self.gpu_name,
             "gpu_memory": self.gpu_memory,
+            "gpu_memory_used_mb": self.gpu_memory_used_mb,
+            "gpu_memory_free_mb": self.gpu_memory_free_mb,
             "gpu_utilization": self.gpu_utilization,
             "temperature": self.temperature,
             "queue_size": self.queue_size,
@@ -122,6 +126,9 @@ class WorkerRegistry:
                 record.gpu_id = int(gpu.get("id", index))
                 record.gpu_name = str(gpu.get("name", "unknown"))
                 record.gpu_memory = int(gpu.get("memory", 0))
+                record.gpu_memory_used_mb = int(gpu.get("memory_used_mb", 0) or 0)
+                free_memory = gpu.get("memory_free_mb")
+                record.gpu_memory_free_mb = None if free_memory is None else int(free_memory)
                 record.gpu_utilization = float(gpu.get("utilization", 0.0))
                 record.temperature = float(gpu.get("temperature", 0.0))
                 if record.status == "dead":
@@ -177,6 +184,9 @@ class WorkerRegistry:
                 record.gpu_id = int(gpu.get("id", record.gpu_id))
                 record.gpu_name = str(gpu.get("name", record.gpu_name))
                 record.gpu_memory = int(gpu.get("memory", record.gpu_memory))
+                record.gpu_memory_used_mb = int(gpu.get("memory_used_mb", 0) or 0)
+                rerank_free_memory = gpu.get("memory_free_mb")
+                record.gpu_memory_free_mb = None if rerank_free_memory is None else int(rerank_free_memory)
                 record.gpu_utilization = float(gpu.get("utilization", 0.0))
                 record.temperature = float(gpu.get("temperature", 0.0))
                 record.metadata["kind"] = "rerank"
