@@ -691,6 +691,29 @@ def _router_rerank_pool() -> list[dict[str, Any]]:
     return []
 
 
+def _router_model_fallbacks(limit: int = 25) -> dict[str, Any]:
+    """Substitution events live only in the router process that served the request."""
+    empty = {"substitutions": 0, "pairs": []}
+    try:
+        response = get_session().get(
+            f"{ROUTER_BASE_URL}/api/model-fallbacks",
+            params={"limit": limit},
+            headers={"x-api-key": _router_api_key()},
+            timeout=5,
+        )
+        if response.ok:
+            payload = response.json() or {}
+            summary = payload.get("summary")
+            events = payload.get("events")
+            return {
+                "summary": summary if isinstance(summary, dict) else empty,
+                "events": [entry for entry in events if isinstance(entry, dict)] if isinstance(events, list) else [],
+            }
+    except (requests.RequestException, ValueError):
+        LOGGER.debug("router model fallbacks unavailable", exc_info=True)
+    return {"summary": empty, "events": []}
+
+
 def _enrich_pool_entries(entries: list[dict[str, Any]], worker_index: dict[tuple[str, int], dict[str, Any]]) -> list[dict[str, Any]]:
     enriched: list[dict[str, Any]] = []
     for priority, entry in enumerate(entries):
@@ -768,6 +791,7 @@ def _build_alerts(
     workers: list[dict[str, Any]],
     metrics: dict[str, Any],
     rerank_pool: list[dict[str, Any]] | None = None,
+    model_fallbacks: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     alerts: list[dict[str, str]] = []
     queue_length = int(metrics.get("queue_length", 0))
@@ -858,6 +882,23 @@ def _build_alerts(
                         "message": f"{len(cooling)} rerank endpoint(s) cooling down after failures.",
                     }
                 )
+
+    if model_fallbacks:
+        summary = model_fallbacks.get("summary") or {}
+        pairs = summary.get("pairs") or []
+        substitutions = int(summary.get("substitutions") or 0)
+        if substitutions and pairs:
+            top = pairs[0]
+            alerts.append(
+                {
+                    "level": "warning",
+                    "message": (
+                        f"{substitutions} recent request(s) were served by a substitute model; "
+                        f"most frequent: {top.get('requested_model')} -> {top.get('served_model')} "
+                        f"({top.get('count')} time(s))."
+                    ),
+                }
+            )
 
     if not alerts:
         alerts.append({"level": "ok", "message": "No active alerts."})
@@ -1307,6 +1348,7 @@ def _build_overview() -> dict[str, Any]:
     models_enriched = _enrich_models(model_items, worker_items)
     rerank_pool = _rerank_pool_status(worker_items)
     node_items = _enrich_cluster_nodes(node_items, rerank_pool)
+    model_fallbacks = _router_model_fallbacks()
     rerank_summary = {
         "endpoints": len(rerank_pool),
         "healthy": sum(1 for entry in rerank_pool if entry.get("ok")),
@@ -1320,6 +1362,7 @@ def _build_overview() -> dict[str, Any]:
         workers=worker_items,
         metrics=metrics,
         rerank_pool=rerank_pool,
+        model_fallbacks=model_fallbacks,
     )
     if overview_errors:
         alerts = [alert for alert in alerts if alert.get("level") != "ok"]
@@ -1355,6 +1398,7 @@ def _build_overview() -> dict[str, Any]:
         "gpus": gpus_enriched,
         "rerank_pool": rerank_pool,
         "rerank_summary": rerank_summary,
+        "model_fallbacks": model_fallbacks,
         "tasks": tasks.get("tasks", []),
         "metrics": overview_metrics,
         "models": model_items,

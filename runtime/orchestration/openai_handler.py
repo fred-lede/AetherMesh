@@ -31,6 +31,12 @@ from runtime.orchestration.provider_router import (
 from runtime.orchestration import model_registry_store
 from runtime.orchestration.routing_engine import routing_engine
 from runtime.orchestration.structured_output import apply_structured_output
+from runtime.observability.model_fallbacks import (
+    REASON_CAPABILITY,
+    REASON_FALLBACK_CHAIN,
+    REASON_WARM_PRIORITY,
+    model_fallback_recorder,
+)
 from runtime.rag.injector import inject_rag_context
 from runtime.memory import memory_manager
 from runtime.security.auth.token_tracker import record_token_usage
@@ -1321,6 +1327,25 @@ class RouterService:
             return self._ollama_model_tuple(model)
         return None
 
+    @staticmethod
+    def _record_model_fallback(
+        *,
+        requested_model: str,
+        served_model: str,
+        reason: str,
+        provider: str = "",
+        worker: dict[str, Any] | None = None,
+        detail: str = "",
+    ) -> None:
+        model_fallback_recorder.record(
+            requested_model=requested_model,
+            served_model=served_model,
+            reason=reason,
+            provider=provider,
+            worker=str((worker or {}).get("worker_id") or (worker or {}).get("base_url") or ""),
+            detail=detail,
+        )
+
     def _prioritize_warm_models(self, models: list[str]) -> list[str]:
         warm = []
         cold = []
@@ -1402,14 +1427,24 @@ class RouterService:
                     code="unsupported_capabilities",
                     message=f"Model {original_model} does not support required capabilities: {missing}",
                 )
+            substituted = original_model
             original_model, fallback_worker = fallback
             payload["model"] = original_model
+            self._record_model_fallback(
+                requested_model=substituted,
+                served_model=original_model,
+                reason=REASON_CAPABILITY,
+                provider="ollama",
+                worker=fallback_worker,
+                detail=f"required capabilities: {', '.join(sorted(required))}",
+            )
             return "ollama", fallback_worker
 
         try_models = [original_model]
         fallbacks = self.C_FALLBACK_MAP.get(original_model, [])
         try_models.extend(fallbacks)
         try_models = self._prioritize_warm_models(try_models)
+        warm_reordered = bool(try_models) and try_models[0] != original_model
 
         deadline = time.monotonic() + settings.queue_timeout_s if allow_queue else 0
         retry_count = 0
@@ -1448,6 +1483,15 @@ class RouterService:
                             worker = dict(dispatch["worker"])
                             if dispatch.get("assignment_id"):
                                 worker["assignment_id"] = dispatch["assignment_id"]
+                            if current_model != original_model:
+                                self._record_model_fallback(
+                                    requested_model=original_model,
+                                    served_model=current_model,
+                                    reason=REASON_WARM_PRIORITY if warm_reordered else REASON_FALLBACK_CHAIN,
+                                    provider=provider,
+                                    worker=worker,
+                                    detail=f"tried {len(try_models)} candidate model(s): {', '.join(try_models)}",
+                                )
                             return provider, worker
                         else:
                             last_error_resp = response

@@ -4,6 +4,7 @@
     const alerts = document.getElementById('alerts');
     const nodesTable = document.getElementById('nodes-table');
     const rerankTable = document.getElementById('rerank-table');
+    const modelFallbackTable = document.getElementById('model-fallback-table');
     const gpusTable = document.getElementById('gpus-table');
     const workersTable = document.getElementById('workers-table');
     const modelsTable = document.getElementById('models-table');
@@ -678,6 +679,21 @@
           </tr>
         `;
         }).join('') || '<tr><td colspan="8">No rerank endpoints configured. Set AIIH_RERANK_POOL or register a rerank worker.</td></tr>';
+
+        const fallbacks = data.model_fallbacks || {};
+        const fallbackEvents = fallbacks.events || [];
+        modelFallbackTable.innerHTML = fallbackEvents.map(event => {
+          const reasonClass = event.reason === 'capability' ? 'warn' : 'mono';
+          return `
+          <tr>
+            <td class="mono">${escapeHtml(event.requested_model || '')}</td>
+            <td class="mono">${escapeHtml(event.served_model || '')}</td>
+            <td class="${reasonClass}">${escapeHtml(event.reason || '')}</td>
+            <td class="mono">${escapeHtml(event.worker || event.provider || '-')}</td>
+            <td>${event.timestamp ? timeAgo(event.timestamp) : '-'}</td>
+          </tr>
+        `;
+        }).join('') || '<tr><td colspan="5">No substitutions recorded. Every request was served by the model it asked for.</td></tr>';
 
         gpusTable.innerHTML = (data.gpus || []).map(gpu => {
           const utilization = Number(gpu.utilization || 0);

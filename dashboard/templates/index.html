@@ -861,6 +861,14 @@
 
     <section class="section card">
       <div class="section-head">
+        <h2>Model Substitutions</h2>
+        <span class="mono" style="color: var(--muted);">Requests served by a different model than requested</span>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>Requested</th><th>Served</th><th>Reason</th><th>Worker</th><th>When</th></tr></thead><tbody id="model-fallback-table"></tbody></table></div>
+    </section>
+
+    <section class="section card">
+      <div class="section-head">
         <h2>GPU Usage</h2>
       </div>
       <div class="table-wrap"><table><thead><tr><th>Node</th><th>GPU</th><th>Memory (MB)</th><th>Utilization</th><th>Power (W)</th><th>Temperature</th></tr></thead><tbody id="gpus-table"></tbody></table></div>
