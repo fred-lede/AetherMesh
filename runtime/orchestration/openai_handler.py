@@ -525,6 +525,8 @@ class RouterService:
                         )
                 if not fb_yielded:
                     fallback = self._local_ollama_fallback(prepared_payload) if provider != "ollama" else None
+                else:
+                    fallback = None
                 if fallback is not None and self._should_fallback_provider_error(exc):
                     self._finalize_request(
                         endpoint="/v1/chat/completions",
