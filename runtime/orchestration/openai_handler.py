@@ -20,6 +20,7 @@ from providers.base import ProviderError
 from providers.http_client import get_session
 from runtime.orchestration.capabilities import required_openai_capabilities
 from runtime.orchestration.provider_router import (
+    _cloud_pool,
     adapter,
     canonical_provider_name,
     capabilities_for_model,
@@ -34,6 +35,7 @@ from runtime.orchestration.structured_output import apply_structured_output
 from runtime.observability.model_fallbacks import (
     REASON_CAPABILITY,
     REASON_FALLBACK_CHAIN,
+    REASON_PROVIDER_FALLBACK,
     REASON_WARM_PRIORITY,
     model_fallback_recorder,
 )
@@ -266,6 +268,46 @@ class RouterService:
         except ProviderError as exc:
             error = True
             error_code = getattr(exc, "code", "") or self._classify_error_text(str(exc))
+            # Inter-provider failover: try each configured provider_fallbacks entry
+            # before falling through to local ollama.
+            fb_providers = settings.provider_fallbacks_for(
+                str(payload.get("model", "")),
+            ) if provider in ("openai", "gemini", "nvidia_nim", "ollama_cloud") or is_custom_provider(provider) else []
+            for fb_provider in fb_providers:
+                if not self._should_fallback_provider_error(exc):
+                    break
+                fb_pool = _cloud_pool(fb_provider)
+                if fb_pool is None:
+                    logger.debug("provider_fallback %s has no credential pool; skipping", fb_provider)
+                    continue
+                fb_payload = dict(effective_payload)
+                try:
+                    fb_response = fb_pool.chat(fb_payload)
+                    fb_usage = fb_response.get("usage") or {}
+                    self._record_metrics(
+                        model=fb_payload.get("model", ""),
+                        provider=fb_provider,
+                        endpoint="/v1/chat/completions",
+                        streaming=False,
+                        duration_ms=(time.perf_counter() - started) * 1000,
+                        input_tokens=fb_usage.get("prompt_tokens", 0),
+                        output_tokens=fb_usage.get("completion_tokens", 0),
+                        success=True,
+                    )
+                    model_fallback_recorder.record(
+                        requested_model=str(payload.get("model", "")),
+                        served_model=str(fb_payload.get("model", "")),
+                        reason=REASON_PROVIDER_FALLBACK,
+                        provider=fb_provider,
+                        worker=str(getattr(fb_pool, "provider_name", fb_provider)),
+                        detail=f"primary {provider} failed: {error_code}",
+                    )
+                    return fb_response
+                except ProviderError as fb_exc:
+                    logger.warning(
+                        "provider_fallback %s failed: %s; trying next",
+                        fb_provider, fb_exc,
+                    )
             fallback = self._local_ollama_fallback(prepared_payload) if provider != "ollama" else None
             if fallback is not None and self._should_fallback_provider_error(exc):
                 self._finalize_request(
