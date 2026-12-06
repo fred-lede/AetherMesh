@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import atexit
+import base64
 import io
 import json
 import logging
 import multiprocessing
+import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +32,8 @@ except ImportError:
     _detect_lang = None  # type: ignore[assignment]
 
 logger = logging.getLogger("providers.xtts_adapter")
+
+_WORKER_PATH = Path(__file__).resolve().parents[1] / "runtime" / "tts" / "xtts_worker.py"
 
 _LANG_MAP = {
     "zh": "zh-cn",
@@ -259,6 +265,11 @@ class XTTSAdapter(TTSProviderAdapter):
         self._response_queue: multiprocessing.Queue | None = None
         self._worker_last_failure: float = 0.0
         self._worker_cooldown: float = 30.0
+        self._worker_python = os.getenv("AIIH_XTTS_PYTHON", "").strip()
+        self._worker_proc: subprocess.Popen[bytes] | None = None
+        self._worker_lock = threading.Lock()
+        if self._worker_python:
+            atexit.register(self.close)
 
         from runtime.gpu.vram_scheduler import vram_scheduler, GPUResource, VRAMProfile
         vram_scheduler.update_gpu(GPUResource(
@@ -276,6 +287,11 @@ class XTTSAdapter(TTSProviderAdapter):
     def _voice_path(self, voice_id: str) -> Path:
         return self._voices_dir / voice_id
 
+    def _worker_alive(self) -> bool:
+        if self._worker_python:
+            return self._worker_proc is not None and self._worker_proc.poll() is None
+        return self._process is not None and self._process.is_alive()
+
     def _ensure_worker(self) -> None:
         now = time.monotonic()
         if now - self._worker_last_failure < self._worker_cooldown:
@@ -284,12 +300,15 @@ class XTTSAdapter(TTSProviderAdapter):
                 f"TTS worker in cooldown ({remaining:.0f}s remaining)",
                 status_code=503,
             )
-        if self._process is not None and self._process.is_alive():
+        if self._worker_alive():
             return
         self._start_worker()
         self._worker_last_failure = 0.0
 
     def _start_worker(self) -> None:
+        if self._worker_python:
+            self._start_external_worker()
+            return
         ctx = multiprocessing.get_context("spawn")
         self._request_queue = ctx.Queue()
         self._response_queue = ctx.Queue()
@@ -318,7 +337,76 @@ class XTTSAdapter(TTSProviderAdapter):
                 status_code=503,
             )
 
+    def _start_external_worker(self) -> None:
+        """Run the worker under a separate interpreter (AIIH_XTTS_PYTHON).
+
+        Needed when the host interpreter's torch build cannot run on the target
+        GPU (e.g. CUDA 13 wheels have no Pascal kernels) or when torchaudio and
+        torch were built against different CUDA releases.
+        """
+        try:
+            self._worker_proc = subprocess.Popen(
+                [self._worker_python, str(_WORKER_PATH)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+            )
+        except OSError as exc:
+            self._worker_last_failure = time.monotonic()
+            raise TTSProviderError(
+                f"TTS worker could not start via {self._worker_python}: {exc}",
+                status_code=503,
+            ) from exc
+        response = self._exchange({
+            "model_name": self._model_name,
+            "device": self._device,
+            "voices_dir": str(self._voices_dir),
+            "models_dir": self._models_dir,
+            "dtype": self._dtype,
+        })
+        if not response.get("ok"):
+            self.close()
+            self._worker_last_failure = time.monotonic()
+            raise TTSProviderError(
+                "TTS worker failed to load %s: %s"
+                % (self._model_name, response.get("error") or "unknown error"),
+                status_code=503,
+            )
+        logger.info("xtts worker started via %s on %s", self._worker_python, self._device)
+
+    def _exchange(self, payload: dict[str, Any]) -> dict[str, Any]:
+        proc = self._worker_proc
+        if proc is None or proc.stdin is None or proc.stdout is None:
+            raise TTSProviderError("TTS worker is not running", status_code=503)
+        with self._worker_lock:
+            proc.stdin.write((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
+            proc.stdin.flush()
+            line = proc.stdout.readline()
+        if not line:
+            raise TTSProviderError("TTS worker exited unexpectedly", status_code=503)
+        return json.loads(line)
+
+    def _send_external_request(self, request: dict[str, Any]) -> Any:
+        self._ensure_worker()
+        try:
+            response = self._exchange(request)
+        except TTSProviderError as exc:
+            if self._worker_proc is not None and self._worker_proc.poll() is not None:
+                self._worker_last_failure = time.monotonic()
+                self._worker_proc = None
+                raise TTSProviderError("TTS worker process died (CUDA crash?)", status_code=503) from exc
+            raise exc
+        if not response.get("ok"):
+            raise TTSProviderError(
+                f"TTS worker error: {response.get('error') or 'unknown error'}",
+                status_code=500,
+            )
+        if "wav_b64" in response:
+            return base64.b64decode(str(response["wav_b64"]))
+        return None
+
     def _send_worker_request(self, request: dict[str, Any], timeout: float = 120.0) -> Any:
+        if self._worker_python:
+            return self._send_external_request(request)
         self._ensure_worker()
         try:
             self._request_queue.put(request, timeout=10)
@@ -517,6 +605,22 @@ class XTTSAdapter(TTSProviderAdapter):
         return {
             "provider": self.provider_name,
             "device": self._device,
-            "worker_alive": self._process is not None and self._process.is_alive(),
+            "worker_alive": self._worker_alive(),
             "voices_count": len(list(self._voices_dir.iterdir())),
         }
+
+    def close(self) -> None:
+        proc = self._worker_proc
+        if proc is None:
+            return
+        self._worker_proc = None
+        try:
+            if proc.stdin is not None:
+                proc.stdin.close()
+        except Exception:
+            pass
+        try:
+            proc.terminate()
+            proc.wait(timeout=5)
+        except Exception:
+            proc.kill()

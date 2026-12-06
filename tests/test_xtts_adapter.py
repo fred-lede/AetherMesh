@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import json
 import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -8,6 +10,12 @@ import numpy as np
 import pytest
 
 from providers.tts_base import TTSProviderError
+
+
+@pytest.fixture(autouse=True)
+def _no_external_python(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the in-process spawn path unless a test opts into AIIH_XTTS_PYTHON."""
+    monkeypatch.delenv("AIIH_XTTS_PYTHON", raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -407,3 +415,91 @@ class TestTrimReference:
             mock_run.side_effect = _side
             meta = adapter.register_voice(name="long", audio_data=b"data" * 5000, language="en")
         assert meta["duration_seconds"] == 10.0
+
+
+class TestExternalInterpreter:
+    """AIIH_XTTS_PYTHON runs the XTTS worker under a different interpreter."""
+
+    @staticmethod
+    def _fake_proc(responses: list[bytes]) -> MagicMock:
+        proc = MagicMock()
+        proc.poll.return_value = None
+        proc.stdin = MagicMock()
+        proc.stdout = MagicMock()
+        proc.stdout.readline.side_effect = responses
+        return proc
+
+    @staticmethod
+    def _external_adapter(voices_dir: Path, monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+        monkeypatch.setenv("AIIH_XTTS_PYTHON", "/opt/py312/bin/python")
+        from providers.xtts_adapter import XTTSAdapter
+        return XTTSAdapter(
+            model_name="tts_models/multilingual/multi-dataset/xtts_v2",
+            device="cuda:1",
+            voices_dir=str(voices_dir),
+            models_dir="data/tts_models",
+            dtype="fp16",
+        )
+
+    def test_worker_starts_under_configured_interpreter(
+        self, voices_dir: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from providers.xtts_adapter import _WORKER_PATH
+        adapter = self._external_adapter(voices_dir, monkeypatch)
+        proc = self._fake_proc([b'{"ok": true}\n'])
+        with patch("providers.xtts_adapter.subprocess.Popen", return_value=proc) as mock_popen:
+            adapter._ensure_worker()
+        assert mock_popen.call_args[0][0] == ["/opt/py312/bin/python", str(_WORKER_PATH)]
+        init = json.loads(adapter._worker_proc.stdin.write.call_args[0][0].decode("utf-8"))
+        assert init["model_name"] == "tts_models/multilingual/multi-dataset/xtts_v2"
+        assert init["device"] == "cuda:1"
+        assert init["dtype"] == "fp16"
+        assert init["models_dir"] == "data/tts_models"
+
+    def test_worker_startup_failure_reports_load_error(
+        self, voices_dir: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        adapter = self._external_adapter(voices_dir, monkeypatch)
+        proc = self._fake_proc([b'{"ok": false, "error": "no kernel image available"}\n'])
+        with patch("providers.xtts_adapter.subprocess.Popen", return_value=proc):
+            with pytest.raises(TTSProviderError, match="no kernel image available"):
+                adapter._ensure_worker()
+        proc.terminate.assert_called_once()
+        assert adapter._worker_proc is None
+
+    def test_tts_round_trip_decodes_wav(
+        self, voices_dir: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        adapter = self._external_adapter(voices_dir, monkeypatch)
+        payload = base64.b64encode(b"RIFFwavbytes").decode("ascii")
+        proc = self._fake_proc([
+            b'{"ok": true}\n',
+            json.dumps({"ok": True, "wav_b64": payload}).encode("utf-8") + b"\n",
+        ])
+        with patch("providers.xtts_adapter.subprocess.Popen", return_value=proc):
+            wav = adapter._send_worker_request({"type": "tts", "text": "hi", "voice_id": "v1"})
+        assert wav == b"RIFFwavbytes"
+
+    def test_worker_death_triggers_cooldown(
+        self, voices_dir: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        adapter = self._external_adapter(voices_dir, monkeypatch)
+        proc = self._fake_proc([b'{"ok": true}\n', b""])
+        proc.poll.side_effect = [None, 1]
+        with patch("providers.xtts_adapter.subprocess.Popen", return_value=proc):
+            adapter._ensure_worker()
+            with pytest.raises(TTSProviderError, match="died"):
+                adapter._send_worker_request({"type": "tts", "text": "hi", "voice_id": "v1"})
+        assert adapter._worker_last_failure > 0.0
+
+    def test_health_check_reports_external_worker(
+        self, voices_dir: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        adapter = self._external_adapter(voices_dir, monkeypatch)
+        proc = self._fake_proc([b'{"ok": true}\n'])
+        with patch("providers.xtts_adapter.subprocess.Popen", return_value=proc):
+            adapter._ensure_worker()
+            assert adapter.health_check()["worker_alive"] is True
+            adapter.close()
+        proc.terminate.assert_called_once()
+        assert adapter.health_check()["worker_alive"] is False
