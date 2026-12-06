@@ -1456,15 +1456,17 @@ class RouterService:
         return required_openai_capabilities(payload)
 
     C_FALLBACK_MAP = {
-        "gemma4:31b": ["gemma3:12b", "qwen3.5:9b", "gemma4:e4b"],
-        "qwen3.5:27b": ["gemma3:12b", "qwen3.5:9b", "gemma4:e4b"],
-        "qwen3.6:27b": ["gemma4:e4b", "qwen3.5:9b", "qwen3.5:0.8b"],
-        "qwen3.6:35b": ["gemma4:e4b", "qwen3.5:9b", "qwen3.5:0.8b"],
-        "gemma4:26b": ["gemma3:12b", "qwen3.5:9b", "gemma4:e4b"],
-        "gemma3:27b": ["gemma3:12b", "qwen3.5:9b", "gemma4:e4b"],
-        "nemotron-cascade-2:30b": ["gemma3:12b", "qwen3.5:9b", "gemma4:e4b"],
-        "glm-4.7-flash:q4_K_M": ["gemma3:12b", "qwen3.5:9b", "gemma4:e4b"],
+        "gemma4:31b": ["gemma3:12b", "qwen3.5:9b", "gemma4:e4b", "gemma4:e4b-mlx"],
+        "qwen3.5:27b": ["gemma3:12b", "qwen3.5:9b", "gemma4:e4b", "gemma4:e4b-mlx"],
+        "qwen3.6:27b": ["gemma4:e4b", "gemma4:e4b-mlx", "qwen3.5:9b", "qwen3.5:0.8b"],
+        "qwen3.6:35b": ["gemma4:e4b", "gemma4:e4b-mlx", "qwen3.5:9b", "qwen3.5:0.8b"],
+        "gemma4:26b": ["gemma3:12b", "qwen3.5:9b", "gemma4:e4b", "gemma4:e4b-mlx"],
+        "gemma3:27b": ["gemma3:12b", "qwen3.5:9b", "gemma4:e4b", "gemma4:e4b-mlx"],
+        "nemotron-cascade-2:30b": ["gemma3:12b", "qwen3.5:9b", "gemma4:e4b", "gemma4:e4b-mlx"],
+        "glm-4.7-flash:q4_K_M": ["gemma3:12b", "qwen3.5:9b", "gemma4:e4b", "gemma4:e4b-mlx"],
         "qwen3-vl:8b": ["gemma3:12b", "translategemma:12b", "qwen3.5:9b"],
+        "gemma4:e4b": ["gemma4:e4b-mlx", "qwen3.5:9b"],
+        "gemma4:e2b": ["gemma4:e2b-mlx", "qwen3.5:0.8b"],
     }
 
     def _resolve_provider_and_worker(

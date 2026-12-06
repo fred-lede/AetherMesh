@@ -6,13 +6,15 @@ models:
     port: 11435
   - node_id: node-01
     port: 11434
+  - node_id: node-mac-01
+    port: 11434
   capabilities:
   - audio
   - chat
   - thinking
   - tools
   - vision
-  estimated_vram_mb: null
+  estimated_vram_mb: 6000
   context_length: 131072
   max_output_tokens: null
 - name: muse-glimmer:30b
@@ -131,13 +133,15 @@ models:
     port: 11435
   - node_id: node-01
     port: 11434
+  - node_id: node-mac-01
+    port: 11434
   capabilities:
   - audio
   - chat
   - thinking
   - tools
   - vision
-  estimated_vram_mb: null
+  estimated_vram_mb: 15000
   context_length: 131072
   max_output_tokens: null
 - name: qwen3-vl:8b
@@ -1074,7 +1078,7 @@ models:
   - vision
   - tools
   - thinking
-  estimated_vram_mb: null
+  estimated_vram_mb: 6000
   context_length: 131072
   max_output_tokens: null
 - name: gemma4:e4b-mlx
@@ -1088,7 +1092,7 @@ models:
   - vision
   - tools
   - thinking
-  estimated_vram_mb: null
+  estimated_vram_mb: 15000
   context_length: 131072
   max_output_tokens: null
 - name: glm-4.7-flash:q4_K_M

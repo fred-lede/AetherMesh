@@ -11,8 +11,8 @@ model_aliases:
   entries:
     # Claude tier → local model mapping
     claude-sonnet-4-agnes: agnes-3.0-flash      # Opus tier — strongest reasoning(5090)
-    claude-sonnet-4-6: UM890-Strata/q2_0       # Sonnet tier — balanced all-round(5090)
-    claude-3-5-haiku: M4-Strata/q2_0       # Haiku tier — fast & light (4070)
+    claude-sonnet-4-6: iq3_s       # Sonnet tier — balanced all-round(5090)
+    claude-3-5-haiku: inkling-2-mini:26b-a5b       # Haiku tier — fast & light (4070)
 
 fallback:
   # Explicit local Ollama model used when cloud providers are rate-limited,
