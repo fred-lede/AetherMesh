@@ -490,7 +490,41 @@ class RouterService:
             except ProviderError as exc:
                 error = True
                 error_code = getattr(exc, "code", "") or self._classify_error_text(str(exc))
-                fallback = self._local_ollama_fallback(prepared_payload) if provider != "ollama" else None
+                # Inter-provider failover (streaming): try each configured
+                # provider_fallbacks entry before falling through to local ollama.
+                fb_providers = settings.provider_fallbacks_for(
+                    str(payload.get("model", "")),
+                ) if provider in ("openai", "gemini", "nvidia_nim", "ollama_cloud") or is_custom_provider(provider) else []
+                fb_yielded = False
+                for fb_provider in fb_providers:
+                    if not self._should_fallback_provider_error(exc):
+                        break
+                    fb_pool = _cloud_pool(fb_provider)
+                    if fb_pool is None:
+                        logger.debug("provider_fallback %s has no credential pool; skipping", fb_provider)
+                        continue
+                    fb_payload = dict(effective_payload)
+                    try:
+                        model_fallback_recorder.record(
+                            requested_model=str(payload.get("model", "")),
+                            served_model=str(fb_payload.get("model", "")),
+                            reason=REASON_PROVIDER_FALLBACK,
+                            provider=fb_provider,
+                            worker=str(getattr(fb_pool, "provider_name", fb_provider)),
+                            detail=f"primary {provider} failed (streaming): {error_code}",
+                        )
+                        yield from fb_pool.stream(fb_payload)
+                        fb_yielded = True
+                        error = False
+                        error_code = ""
+                        break
+                    except ProviderError as fb_exc:
+                        logger.warning(
+                            "provider_fallback %s failed (streaming): %s; trying next",
+                            fb_provider, fb_exc,
+                        )
+                if not fb_yielded:
+                    fallback = self._local_ollama_fallback(prepared_payload) if provider != "ollama" else None
                 if fallback is not None and self._should_fallback_provider_error(exc):
                     self._finalize_request(
                         endpoint="/v1/chat/completions",
