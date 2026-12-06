@@ -332,7 +332,66 @@ budget that was actually in force. Raise the value if your sessions outgrow it:
 AIIH_OLLAMA_READ_TIMEOUT=900
 ```
 
-### 5.4 `previous_response_id` session chaining
+### 5.4 `model/list failed … provider "aiih" is no longer configured`
+
+Symptom (Codex 0.174 TUI):
+
+```
+Error: model/list failed during TUI bootstrap: model/list failed: This chat uses
+model provider “aiih”, which is no longer configured. …
+data: {"type":"modelProviderNotConfigured","modelProvider":"aiih"}
+```
+
+The provider table is correct and `codex doctor` reports the env var as present.
+The reason is that the TUI does not read `config.toml` itself for this call — it
+attaches to a long-lived `codex app-server` daemon over a unix socket
+(`~/.codex/app-server-control/app-server-control.sock`), and that daemon checks
+`env_key` in **its own** environment. A daemon that was started before the key
+existed in your shell keeps failing even after you export it.
+
+Fix: drop the daemon so the next `codex` run respawns it with the current
+environment.
+
+```bash
+pkill -f 'app-server-daemon' ; codex
+```
+
+Durable form — export the key from the shell profile so any daemon started from
+that shell inherits it:
+
+```bash
+# ~/.bashrc
+export AIIH_API_KEY="$(grep -m1 'AIIH_API_KEY=' ~/ai/AetherMesh/.env | sed 's/^\xEF\xBB\xBF//; s/^AIIH_API_KEY=//; s/\r$//')"
+```
+
+A missing key on a freshly started process produces a different, clearer message:
+`ERROR: Missing environment variable: \`AIIH_API_KEY\`.`
+
+### 5.5 `model` must be a slug from the catalog
+
+`model` has to name a slug that `model_catalog_url` serves. An OpenAI-hosted slug
+(`gpt-6-sol`, `gpt-5.4`, …) makes Codex fall back to the built-in `openai`
+provider even when `model_provider = "aiih"` is set:
+
+```
+warning: Model metadata for `gpt-6-sol` not found. Defaulting to fallback metadata
+ERROR: stream disconnected before completion: OPENAI_API_KEY is not configured.
+```
+
+`[notice.model_migrations]` in `config.toml` is Codex's own rename ledger; it can
+rewrite a model name you never chose, so re-check `model =` after an upgrade.
+List what the gateway actually offers:
+
+```bash
+curl -s -H "Authorization: Bearer $AIIH_API_KEY" \
+  http://127.0.0.1:8001/codex/models | python3 -c "import json,sys; [print(m['slug']) for m in json.load(sys.stdin)['models']]"
+```
+
+Models the gateway cannot serve (no worker with enough free VRAM, or an
+unconfigured provider) are omitted from that list, so a slug that disappears from
+it will also stop working in Codex.
+
+### 5.6 `previous_response_id` session chaining
 
 Codex uses `previous_response_id` to continue a multi-turn session. AetherMesh's
 response runtime is **in-memory** — restarting `aiih-launcher.service` loses all
