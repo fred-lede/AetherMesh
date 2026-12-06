@@ -213,6 +213,17 @@ class Settings:
     def model_registry(self) -> dict[str, Any]:
         return self.load_yaml("models.yaml")
 
+    def provider_fallbacks_for(self, model_name: str) -> list[str]:
+        entry = None
+        for model in self.model_registry().get("models", []):
+            if str(model.get("name", "")).strip() == str(model_name or "").strip():
+                entry = model
+                break
+        if entry is None:
+            return []
+        raw = entry.get("provider_fallbacks") or []
+        return [str(n).strip() for n in raw if str(n).strip()]
+
     def model_vram_estimate_mb(self, model_name: str) -> int:
         for model in self.model_registry().get("models", []):
             if model.get("name") == model_name:

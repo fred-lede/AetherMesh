@@ -29,3 +29,32 @@ def test_recorder_records_provider_fallback_same_model():
     assert len(events) == 1
     assert events[0]["reason"] == "provider_fallback"
     assert events[0]["provider"] == "strata-mac"
+
+import pytest
+from config.settings import Settings, settings
+
+
+def test_provider_fallbacks_for_returns_empty_when_absent(monkeypatch):
+    monkeypatch.setattr(
+        type(settings), "model_registry",
+        lambda self: {"models": [{"name": "m1", "provider": "openai"}]},
+    )
+    assert settings.provider_fallbacks_for("m1") == []
+
+
+def test_provider_fallbacks_for_returns_list_when_present(monkeypatch):
+    monkeypatch.setattr(
+        type(settings), "model_registry",
+        lambda self: {"models": [
+            {"name": "m1", "provider": "strata-um890", "provider_fallbacks": ["strata-mac"]},
+        ]},
+    )
+    assert settings.provider_fallbacks_for("m1") == ["strata-mac"]
+
+
+def test_provider_fallbacks_for_unknown_model_returns_empty(monkeypatch):
+    monkeypatch.setattr(
+        type(settings), "model_registry",
+        lambda self: {"models": []},
+    )
+    assert settings.provider_fallbacks_for("unknown") == []
