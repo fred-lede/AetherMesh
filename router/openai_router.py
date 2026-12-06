@@ -27,6 +27,7 @@ from router.openai.responses_adapter import create_responses_router
 from router.openai.models_adapter import create_models_route
 from router.openai.embeddings_adapter import create_embeddings_route
 from router.openai.model_fallbacks import create_model_fallback_route
+from router.openai.codex_catalog import create_codex_models_route
 from router.openai.rerank_adapter import create_rerank_pool_route, create_rerank_route
 from router.openai.batches_adapter import create_batches_router
 from router.files_router import router as files_router
@@ -244,3 +245,8 @@ def embeddings(payload: dict[str, Any] = Body(...)):
 @app.get("/v1/models")
 def models() -> dict[str, Any]:
     return create_models_route(service)()
+
+
+@app.get("/codex/models")
+def codex_models(client_version: str = "") -> dict[str, Any]:
+    return create_codex_models_route(service)(client_version=client_version)

@@ -8,9 +8,12 @@ on either side.
 This document covers:
 
 1. What AetherMesh supports of the Responses API (and what it doesn't)
-2. How to configure Codex CLI to point at AetherMesh
+2. How to configure Codex CLI to point at AetherMesh, including the
+   model catalog (`model_catalog_url`) that feeds its model picker
 3. How to configure the Codex desktop app
-4. Known limitations and workarounds
+4. Using Ollama directly instead of through AetherMesh
+5. Known limitations and workarounds
+6. Verifying the connection
 
 ---
 
@@ -58,6 +61,10 @@ AetherMesh expects **Bearer token** auth. Use one of the `AIIH_API_KEY` values f
 env_key = "AIIH_API_KEY"
 ```
 
+Codex only reads the catalog when `model_catalog_url` is set explicitly — it does not
+probe `/v1/models` for a custom provider, and `/v1/models` uses the OpenAI list shape
+Codex cannot decode anyway (section 2.1).
+
 and export the key in the shell before launching Codex, or use `experimental_bearer_token`:
 
 ```toml
@@ -73,12 +80,13 @@ experimental_bearer_token = "ak_aiih_your_key_here"
 
 ```toml
 # ── AetherMesh provider ────────────────────────────────────────────────
-model = "gemma4:e4b"          # any model name in AetherMesh's config/models.yaml
+model = "gemma4:e2b"          # must be a slug offered by the catalog (section 2.1)
 model_provider = "aiih"
 
 [model_providers.aiih]
 name = "AetherMesh"
 base_url = "http://192.168.1.210:8001/v1"   # K9 control host
+model_catalog_url = "http://192.168.1.210:8001/codex/models"
 env_key = "AIIH_API_KEY"
 # wire_api defaults to "responses" — the only value Codex supports
 # supports_websockets = false               # default, no need to set
@@ -135,6 +143,94 @@ and a fallback in AetherMesh's `config/models.yaml`:
 
 When the primary provider returns a 5xx, AetherMesh automatically retries the
 fallback before escalating to the local ollama worker. This is transparent to Codex.
+
+---
+
+## 2.1 Model Catalog (`model_catalog_url`)
+
+Codex reads its model picker from `model_catalog_url` instead of `/v1/models`. The two
+payload shapes are different, so AetherMesh serves them from different routes:
+
+| Route | Shape | Used by |
+|---|---|---|
+| `GET /v1/models` | OpenAI list (`{"object":"list","data":[…]}`) | generic OpenAI clients, dashboard |
+| `GET /codex/models` | Codex catalog (`{"models":[…]}`) | Codex CLI + desktop app |
+
+Codex requests `GET <model_catalog_url>?client_version=<ver>` with the provider's bearer
+token and decodes the body as `{"models": [ModelInfo, …]}`. It rejects a body that is not
+in that shape and rejects slugs that are empty or duplicated. The response is cached in
+`~/.codex/models_cache.json` (delete that file to force a refresh).
+
+The catalog is **live, not static**: it is rebuilt per request from the model registry
+plus the current cluster state.
+
+**Which models appear**
+
+| Provider kind | Rule |
+|---|---|
+| `ollama` | at least one *healthy* worker currently claims the model **and** that worker has room for it (`gpu_memory_free_mb ≥ settings.model_vram_estimate_mb()`; workers without a VRAM reading — Apple MPS, CPU — admit the model) |
+| custom / cloud providers (`*-Strata`, `AMD`, `agnes`, `nvidia_nim`, …) | the provider has a credential configured (`config/custom_providers.json` or `config/credentials.json`) and is not fully in credential-pool cooldown |
+| any provider | embedding / tts / rerank / image_gen models are always hidden — Codex only lists chat models |
+
+Practical consequence: a model that would 503 for lack of VRAM (for example a 12B model
+while both 24 GB GPUs are full) is **not offered at all**, and a model pulled on the Mac
+appears as soon as the Mac's `node_agent` reports it in `/api/tags`.
+
+**Context window**
+
+`context_window` is the registry value capped by `AIIH_CODEX_CONTEXT_WINDOW`
+(default **65536**, `config/settings.py`). The cap exists because a model may advertise
+262144 tokens while the Ollama workers run `OLLAMA_CONTEXT_LENGTH=64000`
+(`/etc/default/aiih-ollama-gpu*`) — advertising the larger number would push Codex into
+silent context truncation. The uncapped registry value is still reported as
+`max_context_window`, so raising `OLLAMA_CONTEXT_LENGTH` on the workers and
+`AIIH_CODEX_CONTEXT_WINDOW` on the router is all that is needed to widen it.
+
+**Instructions template**
+
+Every entry carries `model_messages.instructions_template`. AetherMesh supplies its own
+short, model-agnostic text (keep working until the task is resolved, prefer small
+verifiable steps, follow surrounding conventions) — it is deliberately **not** a copy of
+the vendor template shipped for hosted OpenAI models. Codex fills the remaining
+`model_messages` sections from its own defaults. To replace the text client-side, set
+`model_instructions_file = "/path/to/instructions.md"` in your `config.toml`.
+
+**Reasoning levels**
+
+Models whose registry capabilities include `thinking` are advertised with
+`supported_reasoning_levels` (low / medium / high) so the Codex picker can show them.
+AetherMesh does not currently translate `reasoning.effort` into a provider-specific
+thinking budget, so leaving `model_reasoning_summary = "none"` is still recommended.
+
+**Verifying the catalog without Codex**
+
+```bash
+curl -s -H "Authorization: Bearer $AIIH_API_KEY" \
+     "http://192.168.1.210:8001/codex/models?client_version=0.174.0" \
+  | python3 -c 'import json,sys; ms=json.load(sys.stdin)["models"]; print(len(ms)); print("\n".join(m["slug"] for m in ms[:20]))'
+```
+
+**End-to-end check in an isolated Codex home** (leaves your real `~/.codex` untouched):
+
+```bash
+export CODEX_HOME=/tmp/codex-home AIIH_API_KEY="ak_aiih_your_key_here"
+mkdir -p "$CODEX_HOME"
+cat > "$CODEX_HOME/config.toml" <<'TOML'
+model = "gemma4:e2b"
+model_provider = "aiih"
+
+[model_providers.aiih]
+name = "AetherMesh"
+base_url = "http://192.168.1.210:8001/v1"
+model_catalog_url = "http://192.168.1.210:8001/codex/models"
+env_key = "AIIH_API_KEY"
+wire_api = "responses"
+TOML
+codex exec --skip-git-repo-check "Reply with exactly: AETHER_OK"
+```
+
+If `$CODEX_HOME/models_cache.json` contains the AetherMesh slugs, the catalog decoded
+correctly; the reply confirms `/v1/responses` works end to end.
 
 ---
 
