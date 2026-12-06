@@ -603,6 +603,7 @@ def _enrich_models(models: list[dict[str, Any]], workers: list[dict[str, Any]]) 
         row["workers_configured_count"] = len(configured)
         row["workers_online_count"] = len(online)
         row["workers_resident_count"] = len(resident)
+        row["provider_fallbacks"] = settings.provider_fallbacks_for(model_name) if model_name else []
         enriched.append(row)
     return enriched
 
