@@ -113,6 +113,7 @@ class Settings:
     config_dir: Path = field(default_factory=_detect_config_dir)
     responses_max_turns: int = field(default_factory=lambda: _env_int("AIIH_RESPONSES_MAX_TURNS", 16))
     codex_context_window: int = field(default_factory=lambda: _env_int("AIIH_CODEX_CONTEXT_WINDOW", 65536))
+    codex_model_allowlist: list[str] = field(default_factory=lambda: _env_csv("AIIH_CODEX_MODEL_ALLOWLIST", ""))
     sandbox_profiles: dict[str, Any] = field(default_factory=dict)
     upload_dir: Path = field(
         default_factory=lambda: Path(os.getenv("AIIH_UPLOAD_DIR", "/tmp/aethermesh/uploads"))

@@ -198,6 +198,7 @@ def build_codex_catalog(
     configured_providers: Iterable[str] | None = None,
     cooling_providers: Iterable[str] | None = None,
     context_cap: int | None = None,
+    allowlist: Iterable[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Advertise only models AetherMesh can serve right now, in Codex's catalog shape.
 
@@ -230,6 +231,11 @@ def build_codex_catalog(
         entries.append(_codex_entry(model_id, metadata, context_cap=cap, priority=len(entries) + 1))
 
     entries.sort(key=lambda entry: -int(entry["context_window"]))
+    allowed = [str(item).strip() for item in (allowlist if allowlist is not None else settings.codex_model_allowlist) if str(item).strip()]
+    if allowed:
+        ranks = {slug.lower(): rank for rank, slug in enumerate(allowed)}
+        entries = [entry for entry in entries if entry["slug"].lower() in ranks]
+        entries.sort(key=lambda entry: ranks[entry["slug"].lower()])
     for priority, entry in enumerate(entries, start=1):
         entry["priority"] = priority
     return entries

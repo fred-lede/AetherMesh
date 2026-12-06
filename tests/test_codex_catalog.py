@@ -29,6 +29,24 @@ REQUIRED_CODEX_FIELDS = (
 )
 
 
+def test_allowlist_keeps_only_the_requested_slugs_in_their_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(type(codex_catalog.settings), "codex_model_allowlist", ["iq3_s", "gemma4:e2b"])
+    models = [_model("gemma4:e2b"), _model("qwen3.5:9b"), _model("iq3_s", provider="UM890-Strata")]
+    catalog = build_codex_catalog(
+        models,
+        workers=[_worker(models=["gemma4:e2b", "qwen3.5:9b"])],
+        configured_providers=["UM890-Strata"],
+    )
+    assert [entry["slug"] for entry in catalog] == ["iq3_s", "gemma4:e2b"]
+    assert [entry["priority"] for entry in catalog] == [1, 2]
+
+
+def test_unknown_allowlist_slug_does_not_invent_an_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(type(codex_catalog.settings), "codex_model_allowlist", ["gemma4:e2b", "not-installed"])
+    catalog = build_codex_catalog([_model("gemma4:e2b")], workers=[_worker(models=["gemma4:e2b"])])
+    assert [entry["slug"] for entry in catalog] == ["gemma4:e2b"]
+
+
 def _model(
     model_id: str,
     *,
