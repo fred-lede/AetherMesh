@@ -14,6 +14,7 @@ REASON_CAPABILITY = "capability"
 REASON_FALLBACK_CHAIN = "fallback_chain"
 REASON_WARM_PRIORITY = "warm_priority"
 REASON_REGISTRY_FALLBACK = "registry_fallback"
+REASON_PROVIDER_FALLBACK = "provider_fallback"
 
 
 @dataclass
@@ -48,7 +49,11 @@ class ModelFallbackRecorder:
     ) -> ModelFallbackEvent | None:
         requested = str(requested_model or "").strip()
         served = str(served_model or "").strip()
-        if not requested or not served or requested == served:
+        if not requested or not served:
+            return None
+        # Provider-level fallback keeps the same model name; only the
+        # provider/worker changed. Skip the model-identity guard for that reason.
+        if requested == served and reason != REASON_PROVIDER_FALLBACK:
             return None
         event = ModelFallbackEvent(
             requested_model=requested,
