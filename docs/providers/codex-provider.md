@@ -311,14 +311,22 @@ see a 200 response.
 `logs/openai_router.log`. This is useful for debugging but adds I/O per request.
 Set it to `false` in production.
 
-### 5.3 Streaming timeout
+### 5.3 Long prompts: the Ollama read budget
 
-The default `AIIH_REQUEST_TIMEOUT_S=120` in `.env` applies to the entire streaming
-response. For long-running agentic sessions (many tool calls), this may be too
-short. Increase it in `.env` if needed:
+A Codex turn carries the whole session, so a single request can easily be 30–60K
+tokens. A local worker has to prefill all of it before the first token, which
+takes minutes on consumer hardware — measured: a 30,133-token prompt to
+`qwen3.8:27b-mlx` on an Apple Silicon node answered in **520 s**.
+
+`AIIH_REQUEST_TIMEOUT` (default 120) is the **connect** budget. The **read**
+budget for a non-streaming Ollama request is `AIIH_OLLAMA_READ_TIMEOUT`
+(default 600); streaming requests use `AIIH_STREAM_READ_TIMEOUT` for the gap
+between chunks. A request that exceeds the read budget is retried **once** — a
+second prefill of the same prompt would cost the same minutes again — and then
+fails with `504 provider_timeout`. Raise the value if your sessions outgrow it:
 
 ```
-AIIH_REQUEST_TIMEOUT_S=600
+AIIH_OLLAMA_READ_TIMEOUT=900
 ```
 
 ### 5.4 `previous_response_id` session chaining

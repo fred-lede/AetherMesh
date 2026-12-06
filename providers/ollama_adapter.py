@@ -226,10 +226,14 @@ class OllamaAdapter(ProviderAdapter):
         self._prepare_model_switch(str(body.get("model", "")))
 
         attempts = 5
+        # A read timeout means the worker is still computing. Re-sending would run the same
+        # multi-minute prefill again and open the circuit breaker on the way, so time-outs
+        # get their own (smaller) attempt budget than connection or status failures.
+        timeout_attempts = 2
         base_delay = 1.0
         last_response: requests.Response | None = None
         last_error: str | None = None
-        timeout = settings.request_timeout_s
+        timeout = (settings.request_timeout_s, settings.ollama_read_timeout_s)
         if stream:
             timeout = (settings.request_timeout_s, settings.stream_read_timeout_s)
 
@@ -243,12 +247,18 @@ class OllamaAdapter(ProviderAdapter):
                 )
             except requests.exceptions.Timeout:
                 self._circuit.record_failure()
-                if attempt < attempts:
+                if attempt < timeout_attempts:
                     wait_time = min(base_delay * (2 ** (attempt - 1)) + (attempt * 0.1), 30)
-                    LOGGER.warning("Ollama timeout attempt %s/%s, retry in %.2fs", attempt, attempts, wait_time)
+                    LOGGER.warning("Ollama timeout attempt %s/%s, retry in %.2fs", attempt, timeout_attempts, wait_time)
                     time.sleep(wait_time)
                     continue
-                raise ProviderError(f"Ollama timeout after {attempts} attempts", status_code=504, code="provider_timeout")
+                raise ProviderError(
+                    f"Ollama timed out after {timeout_attempts} attempts "
+                    f"(read budget {settings.ollama_read_timeout_s}s); "
+                    "raise AIIH_OLLAMA_READ_TIMEOUT for long prompts",
+                    status_code=504,
+                    code="provider_timeout",
+                )
 
             except requests.exceptions.ConnectionError as e:
                 self._circuit.record_failure()
