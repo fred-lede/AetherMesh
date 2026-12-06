@@ -156,6 +156,9 @@ def normalize_model(entry: dict[str, Any]) -> dict[str, Any]:
     out["context_length"] = int(ctx) if ctx is not None else None
     mot = entry.get("max_output_tokens")
     out["max_output_tokens"] = int(mot) if mot is not None else None
+    pfb = entry.get("provider_fallbacks")
+    if pfb is not None:
+        out["provider_fallbacks"] = [str(p).strip() for p in pfb if str(p).strip()]
     return out
 
 
@@ -230,6 +233,15 @@ def validate_model(
                 errors.append("max_output_tokens must be a positive integer")
         except (TypeError, ValueError):
             errors.append(f"invalid max_output_tokens: {mot!r}")
+
+    pfb = entry.get("provider_fallbacks")
+    if pfb is not None:
+        if not isinstance(pfb, list):
+            errors.append("provider_fallbacks must be a list of provider names")
+        else:
+            for p in pfb:
+                if not str(p).strip():
+                    errors.append(f"provider_fallbacks contains empty entry: {p!r}")
 
     if errors:
         return entry, errors

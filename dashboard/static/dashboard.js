@@ -1960,6 +1960,7 @@
       document.getElementById('mm-category').value = model.category || 'local';
       document.getElementById('mm-context').value = model.context_length ?? '';
       document.getElementById('mm-max-output').value = model.max_output_tokens ?? '';
+      document.getElementById('mm-provider-fallbacks').value = (model.provider_fallbacks || []).join(', ');
       document.getElementById('mm-errors').textContent = '';
       renderModelProviderOptions(model.provider);
       renderModelCapabilities(model.capabilities || []);
@@ -2011,12 +2012,14 @@
 
     function collectModelPayload() {
       const category = document.getElementById('mm-category').value;
+      const pfbRaw = document.getElementById('mm-provider-fallbacks').value.trim();
       const payload = {
         name: document.getElementById('mm-name').value.trim(),
         provider: document.getElementById('mm-provider').value,
         capabilities: Array.from(document.querySelectorAll('#mm-capabilities input:checked')).map(i => i.value),
         context_length: document.getElementById('mm-context').value ? Number(document.getElementById('mm-context').value) : null,
         max_output_tokens: document.getElementById('mm-max-output').value ? Number(document.getElementById('mm-max-output').value) : null,
+        provider_fallbacks: pfbRaw ? pfbRaw.split(',').map(s => s.trim()).filter(Boolean) : undefined,
       };
       if (category === 'local') {
         const nodes = document.querySelectorAll('[data-mm-node]');

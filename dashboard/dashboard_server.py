@@ -1652,12 +1652,15 @@ def _model_uid(entry: dict[str, Any]) -> str:
 def _model_public(entry: dict[str, Any]) -> dict[str, Any]:
     local = model_registry_store.is_local_model(entry)
     workers = entry.get("worker_bindings") or []
-    return {
+    out: dict[str, Any] = {
         **entry,
         "uid": _model_uid(entry),
         "category": "local" if local else "cloud",
         "workers": [f"{b.get('node_id')}:{b.get('port')}" for b in workers],
     }
+    pfb = entry.get("provider_fallbacks")
+    out["provider_fallbacks"] = pfb if pfb is not None else []
+    return out
 
 
 @api.get("/models")
