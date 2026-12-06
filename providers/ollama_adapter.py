@@ -106,6 +106,7 @@ class OllamaAdapter(ProviderAdapter):
         }
 
     def stream(self, payload: dict[str, Any]) -> Iterable[dict[str, Any] | str]:
+        self._stream_aborted = False
         body = self._chat_payload(payload, stream=True)
         response = self._post_chat_with_retry(body, stream=True)
         response.encoding = "utf-8"
@@ -119,7 +120,7 @@ class OllamaAdapter(ProviderAdapter):
         emitted_tool_calls = False
         pending_text_tool_content = ""
 
-        for raw_line in response.iter_lines(decode_unicode=True):
+        for raw_line in self._iter_response_lines(response):
             if not raw_line:
                 continue
 
@@ -475,6 +476,7 @@ class OllamaAdapter(ProviderAdapter):
         return self._circuit.is_available()
 
     def abort_stream(self) -> None:
+        super().abort_stream()
         resp = getattr(self, "_stream_response", None)
         if resp is not None:
             try:

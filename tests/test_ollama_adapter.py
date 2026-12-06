@@ -194,3 +194,35 @@ def test_model_switch_waits_for_older_assignment() -> None:
         assert adapter._wait_for_model_switch_turn()
 
     sleep.assert_called_once_with(1)
+
+
+def _one_line_then_closed_socket():
+    yield json.dumps({"message": {"role": "assistant", "content": "hi"}, "done": False})
+    raise AttributeError("'NoneType' object has no attribute 'read'")
+
+
+def test_stream_ends_cleanly_when_abort_closes_the_socket() -> None:
+    response = MagicMock(ok=True)
+    response.iter_lines.return_value = _one_line_then_closed_socket()
+
+    adapter = OllamaAdapter("http://127.0.0.1:11434")
+    with patch.object(adapter, "_post_chat_with_retry", return_value=response):
+        chunks = adapter.stream({"model": "gemma4:e2b", "messages": []})
+        first = next(chunks)
+        adapter.abort_stream()
+        rest = list(chunks)
+
+    assert first["choices"][0]["delta"]["content"] == "hi"
+    assert not [chunk for chunk in rest if isinstance(chunk, dict) and "error" in json.dumps(chunk)]
+
+
+def test_socket_errors_still_raise_when_the_stream_was_not_aborted() -> None:
+    response = MagicMock(ok=True)
+    response.iter_lines.return_value = _one_line_then_closed_socket()
+
+    adapter = OllamaAdapter("http://127.0.0.1:11434")
+    with patch.object(adapter, "_post_chat_with_retry", return_value=response):
+        chunks = adapter.stream({"model": "gemma4:e2b", "messages": []})
+        next(chunks)
+        with pytest.raises(AttributeError):
+            list(chunks)

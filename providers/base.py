@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import logging
 from abc import ABC, abstractmethod
 from typing import Any, Iterable
+
+logger = logging.getLogger("providers.base")
 
 
 class ProviderError(RuntimeError):
@@ -21,6 +24,7 @@ class ProviderError(RuntimeError):
 
 class ProviderAdapter(ABC):
     provider_name: str = "base"
+    _stream_aborted: bool = False
 
     @abstractmethod
     def chat(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -48,14 +52,27 @@ class ProviderAdapter(ABC):
 
     def abort_stream(self) -> None:
         """Abort any in-progress stream by closing the underlying HTTP connection.
-        
-        Called when the client disconnects mid-stream to release the worker.
-        Default is no-op; adapters that use blocking HTTP reads should override.
-        """
 
-    def abort_stream(self) -> None:
-        """Abort any in-progress stream by closing the underlying HTTP connection.
-        
         Called when the client disconnects mid-stream to release the worker.
-        Default is no-op; adapters that use blocking HTTP reads should override.
+        Adapters that read the response on a blocked thread should call
+        ``super().abort_stream()`` before closing it, so the reader can tell a
+        client cancel apart from a real provider failure. Default is no-op.
         """
+        self._stream_aborted = True
+
+    def _iter_response_lines(self, response: Any) -> Iterable[str]:
+        """Yield provider stream lines; a socket closed by abort_stream() ends the stream.
+
+        urllib3 reads through a file pointer that ``Response.close()`` clears, so
+        closing the response from the router thread while a reader thread is
+        blocked raises ``AttributeError``/``OSError`` inside ``iter_lines()``.
+        """
+        try:
+            yield from response.iter_lines(decode_unicode=True)
+        except (AttributeError, OSError) as exc:
+            if self._stream_aborted:
+                logger.info(
+                    "%s stream ended after client disconnect: %s", self.provider_name, exc
+                )
+                return
+            raise

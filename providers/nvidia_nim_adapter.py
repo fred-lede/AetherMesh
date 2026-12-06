@@ -77,10 +77,11 @@ class NvidiaNIMAdapter(ProviderAdapter):
         return self._post_json("/responses", stripped)
 
     def stream(self, payload: dict[str, Any]) -> Iterable[dict[str, Any] | str]:
+        self._stream_aborted = False
         body = self._chat_payload(payload, stream=True)
         response = self._post_with_retry("/chat/completions", body, stream=True)
         self._stream_response = response
-        for raw_line in response.iter_lines(decode_unicode=True):
+        for raw_line in self._iter_response_lines(response):
             if not raw_line:
                 continue
             line = raw_line.strip()
@@ -110,6 +111,7 @@ class NvidiaNIMAdapter(ProviderAdapter):
         return {"ok": response.ok, "status_code": response.status_code, "provider": self.provider_name}
 
     def abort_stream(self) -> None:
+        super().abort_stream()
         resp = getattr(self, "_stream_response", None)
         if resp is not None:
             try:

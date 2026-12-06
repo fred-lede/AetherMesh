@@ -28,6 +28,7 @@ class OpenAIAdapter(ProviderAdapter):
         return self._post_json("/responses", payload)
 
     def stream(self, payload: dict[str, Any]) -> Iterable[dict[str, Any] | str]:
+        self._stream_aborted = False
         body = dict(payload)
         body["stream"] = True
         response = post_with_retry(
@@ -39,7 +40,7 @@ class OpenAIAdapter(ProviderAdapter):
             stream=True,
         )
         self._stream_response = response
-        for raw_line in response.iter_lines(decode_unicode=True):
+        for raw_line in self._iter_response_lines(response):
             if not raw_line:
                 continue
             line = raw_line.strip()
@@ -68,6 +69,7 @@ class OpenAIAdapter(ProviderAdapter):
         return {"ok": response.ok, "status_code": response.status_code, "provider": self.provider_name}
 
     def abort_stream(self) -> None:
+        super().abort_stream()
         resp = getattr(self, "_stream_response", None)
         if resp is not None:
             try:
