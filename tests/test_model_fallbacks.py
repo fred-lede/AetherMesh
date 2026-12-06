@@ -65,6 +65,55 @@ def test_recorder_caps_history_and_counts_pairs() -> None:
     assert {"requested_model": "gemma4:31b", "served_model": "qwen3.5:9b", "count": 8} in summary["pairs"]
 
 
+class _OverloadedAdapter:
+    def chat(self, payload: dict[str, Any]) -> dict[str, Any]:
+        raise openai_handler.ProviderError("upstream overloaded", status_code=503, code="provider_overloaded")
+
+
+class _LocalAnswerAdapter:
+    def chat(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": "chatcmpl-local",
+            "model": str(payload.get("model", "")),
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "local answer"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7},
+        }
+
+
+def test_default_model_fallback_is_recorded(monkeypatch: MonkeyPatch) -> None:
+    recorder = _clean_recorder(monkeypatch)
+    service = RouterService()
+    service.registry = {
+        "models": [
+            {"name": "custom-model", "provider": "K9-Strata", "capabilities": ["chat"]},
+            {
+                "name": "gemma4:e4b",
+                "provider": "ollama",
+                "capabilities": ["chat"],
+                "worker_bindings": [{"node_id": "node-01", "port": 11434}],
+            },
+        ]
+    }
+    monkeypatch.setattr(service, "_ensure_registry", lambda: None)
+    monkeypatch.setattr(
+        service, "_resolve_provider_and_worker", lambda payload, allow_queue=False: ("K9-Strata", {"worker_id": "K9-Strata"})
+    )
+    monkeypatch.setattr(
+        service, "_normalize_payload_for_provider", lambda payload, provider, worker: dict(payload)
+    )
+    monkeypatch.setattr(type(openai_handler.settings), "ollama_fallback_model", lambda self: "gemma4:e4b")
+    monkeypatch.setattr(service, "_adapter", lambda provider, worker: _LocalAnswerAdapter() if provider == "ollama" else _OverloadedAdapter())
+
+    response = service.handle_chat({"model": "custom-model", "messages": [{"role": "user", "content": "hi"}]})
+
+    assert response.get("model") == "gemma4:e4b"
+    events = recorder.recent()
+    assert len(events) == 1, "the configured local default was served without being recorded"
+    assert events[0]["requested_model"] == "custom-model"
+    assert events[0]["served_model"] == "gemma4:e4b"
+    assert events[0]["reason"] == "provider_fallback"
+
+
 def test_capability_fallback_is_recorded(monkeypatch: MonkeyPatch) -> None:
     recorder = _clean_recorder(monkeypatch)
     service = RouterService()

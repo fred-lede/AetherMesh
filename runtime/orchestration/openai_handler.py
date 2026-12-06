@@ -320,6 +320,7 @@ class RouterService:
                     error_code=error_code,
                 )
                 fallback_payload, fallback_worker = fallback
+                self._record_default_model_fallback(prepared_payload, fallback_payload, provider, error_code, fallback_worker)
                 provider = "ollama"
                 worker = fallback_worker
                 effective_payload = fallback_payload
@@ -378,6 +379,7 @@ class RouterService:
                     error_code=error_code,
                 )
                 fallback_payload, fallback_worker = fallback
+                self._record_default_model_fallback(prepared_payload, fallback_payload, provider, error_code, fallback_worker)
                 provider = "ollama"
                 worker = fallback_worker
                 effective_payload = fallback_payload
@@ -538,6 +540,7 @@ class RouterService:
                         error_code=error_code,
                     )
                     fallback_payload, fallback_worker = fallback
+                    self._record_default_model_fallback(prepared_payload, fallback_payload, provider, error_code, fallback_worker)
                     state["provider"] = "ollama"
                     state["worker"] = fallback_worker
                     state["payload"] = fallback_payload
@@ -597,6 +600,7 @@ class RouterService:
                         error_code=error_code,
                     )
                     fallback_payload, fallback_worker = fallback
+                    self._record_default_model_fallback(prepared_payload, fallback_payload, provider, error_code, fallback_worker)
                     state["provider"] = "ollama"
                     state["worker"] = fallback_worker
                     state["payload"] = fallback_payload
@@ -897,6 +901,7 @@ class RouterService:
                     error_code=error_code,
                 )
                 fallback_payload, fallback_worker = fallback
+                self._record_default_model_fallback(prepared_payload, fallback_payload, provider, error_code, fallback_worker)
                 provider = "ollama"
                 worker = fallback_worker
                 effective_payload = fallback_payload
@@ -948,6 +953,7 @@ class RouterService:
                     error_code=error_code,
                 )
                 fallback_payload, fallback_worker = fallback
+                self._record_default_model_fallback(prepared_payload, fallback_payload, provider, error_code, fallback_worker)
                 provider = "ollama"
                 worker = fallback_worker
                 effective_payload = fallback_payload
@@ -1122,6 +1128,7 @@ class RouterService:
                             yield from error_yield(exc, self._classify_error_text(str(exc)))
                             return
                         effective_payload, worker = fallback
+                        self._record_default_model_fallback(chat_payload, effective_payload, str(outer_state.get("provider", "")), getattr(exc, "code", "") or self._classify_error_text(str(exc)), worker)
                         outer_state["provider"] = "ollama"
                         outer_state["worker"] = worker
                         outer_state["payload"] = effective_payload
@@ -1404,6 +1411,30 @@ class RouterService:
                 return None
             return self._ollama_model_tuple(model)
         return None
+
+    def _record_default_model_fallback(
+        self,
+        requested_payload: dict[str, Any],
+        served_payload: dict[str, Any],
+        primary_provider: str,
+        error_code: str,
+        worker: dict[str, Any] | None = None,
+    ) -> None:
+        requested = str((requested_payload or {}).get("model", "") or "")
+        served = str((served_payload or {}).get("model", "") or "")
+        if not requested or not served or requested == served:
+            return
+        self._record_model_fallback(
+            requested_model=requested,
+            served_model=served,
+            reason=REASON_PROVIDER_FALLBACK,
+            provider="ollama",
+            worker=worker,
+            detail=(
+                f"primary provider {primary_provider or '-'} failed ({error_code or 'unknown'}); "
+                "serving the configured local default model"
+            ),
+        )
 
     @staticmethod
     def _record_model_fallback(
