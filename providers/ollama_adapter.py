@@ -233,9 +233,11 @@ class OllamaAdapter(ProviderAdapter):
         base_delay = 1.0
         last_response: requests.Response | None = None
         last_error: str | None = None
-        timeout = (settings.request_timeout_s, settings.ollama_read_timeout_s)
-        if stream:
-            timeout = (settings.request_timeout_s, settings.stream_read_timeout_s)
+        # Ollama sends nothing until the model is loaded and the prompt is evaluated, so the
+        # read budget has to cover the whole prefill. For streams the same budget applies to
+        # the gap before the first chunk, which is why the larger of the two settings wins.
+        read_timeout_s = max(settings.stream_read_timeout_s, settings.ollama_read_timeout_s) if stream else settings.ollama_read_timeout_s
+        timeout = (settings.request_timeout_s, read_timeout_s)
 
         for attempt in range(1, attempts + 1):
             try:
@@ -254,7 +256,7 @@ class OllamaAdapter(ProviderAdapter):
                     continue
                 raise ProviderError(
                     f"Ollama timed out after {timeout_attempts} attempts "
-                    f"(read budget {settings.ollama_read_timeout_s}s); "
+                    f"(read budget {read_timeout_s}s); "
                     "raise AIIH_OLLAMA_READ_TIMEOUT for long prompts",
                     status_code=504,
                     code="provider_timeout",

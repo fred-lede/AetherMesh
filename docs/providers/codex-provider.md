@@ -319,11 +319,14 @@ takes minutes on consumer hardware — measured: a 30,133-token prompt to
 `qwen3.8:27b-mlx` on an Apple Silicon node answered in **520 s**.
 
 `AIIH_REQUEST_TIMEOUT` (default 120) is the **connect** budget. The **read**
-budget for a non-streaming Ollama request is `AIIH_OLLAMA_READ_TIMEOUT`
-(default 600); streaming requests use `AIIH_STREAM_READ_TIMEOUT` for the gap
-between chunks. A request that exceeds the read budget is retried **once** — a
-second prefill of the same prompt would cost the same minutes again — and then
-fails with `504 provider_timeout`. Raise the value if your sessions outgrow it:
+budget is `AIIH_OLLAMA_READ_TIMEOUT` (default 600) for a non-streaming Ollama
+request. Ollama sends nothing until the prompt has been prefilled, so a streamed
+request needs the same patience before its first chunk: it gets the **larger** of
+`AIIH_OLLAMA_READ_TIMEOUT` and `AIIH_STREAM_READ_TIMEOUT`, and that same value
+then applies to the gap between chunks. A request that exceeds the read budget is
+retried **once** — a second prefill of the same prompt would cost the same minutes
+again — and then fails with `504 provider_timeout`. The error text names the
+budget that was actually in force. Raise the value if your sessions outgrow it:
 
 ```
 AIIH_OLLAMA_READ_TIMEOUT=900

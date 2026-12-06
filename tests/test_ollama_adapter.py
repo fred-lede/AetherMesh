@@ -81,6 +81,42 @@ def test_non_stream_chat_gets_its_own_read_timeout() -> None:
     assert get_session.return_value.post.call_args.kwargs["timeout"] == (30, 900)
 
 
+def test_stream_waits_at_least_the_ollama_read_budget_for_the_first_chunk() -> None:
+    response = MagicMock(status_code=200)
+
+    with (
+        patch("providers.ollama_adapter.get_session") as get_session,
+        patch.object(OllamaAdapter, "_chat_payload", return_value={"model": "test"}),
+        patch("providers.ollama_adapter.settings.request_timeout_s", 30),
+        patch("providers.ollama_adapter.settings.stream_read_timeout_s", 15),
+        patch("providers.ollama_adapter.settings.ollama_read_timeout_s", 900),
+        patch("providers.ollama_adapter.settings.ollama_evict_on_model_switch", False),
+    ):
+        get_session.return_value.post.return_value = response
+        adapter = OllamaAdapter("http://127.0.0.1:11434")
+        adapter._post_chat_with_retry({"model": "test"}, stream=True)
+
+    assert get_session.return_value.post.call_args.kwargs["timeout"] == (30, 900)
+
+
+def test_the_timeout_error_names_the_budget_that_was_actually_used() -> None:
+    with (
+        patch("providers.ollama_adapter.get_session") as get_session,
+        patch.object(OllamaAdapter, "_chat_payload", return_value={"model": "test"}),
+        patch("providers.ollama_adapter.settings.request_timeout_s", 30),
+        patch("providers.ollama_adapter.settings.stream_read_timeout_s", 15),
+        patch("providers.ollama_adapter.settings.ollama_read_timeout_s", 45),
+        patch("providers.ollama_adapter.settings.ollama_evict_on_model_switch", False),
+        patch("providers.ollama_adapter.time.sleep"),
+    ):
+        get_session.return_value.post.side_effect = requests.exceptions.Timeout("read timed out")
+        adapter = OllamaAdapter("http://127.0.0.1:11434")
+        with pytest.raises(ProviderError) as raised:
+            adapter._post_chat_with_retry({"model": "test"}, stream=True)
+
+    assert "45s" in str(raised.value)
+
+
 def test_a_read_timeout_does_not_reprefill_the_full_attempt_budget() -> None:
     with (
         patch("providers.ollama_adapter.get_session") as get_session,
