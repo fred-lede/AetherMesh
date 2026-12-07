@@ -10,6 +10,9 @@ from typing import Any, AsyncIterable, Iterable
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import StreamingResponse
 
+from runtime.responses.output_converter import response_created_at
+from runtime.responses.response_stream import response_stream_encoder
+
 logger = logging.getLogger("responses.adapter")
 
 
@@ -44,11 +47,19 @@ async def _stream_with_keepalive(
             try:
                 item = await asyncio.to_thread(_q.get, True, keepalive_interval)
             except q_module.Empty:
-                keepalive_data = {
+                yield response_stream_encoder.encode({
                     "type": "response.in_progress",
-                    "response": {"id": _response_id},
-                }
-                yield f"event: response.in_progress\ndata: {json.dumps(keepalive_data, ensure_ascii=False)}\n\n"
+                    "data": {
+                        "type": "response.in_progress",
+                        "response": {
+                            "id": _response_id,
+                            "object": "response",
+                            "created_at": response_created_at(),
+                            "status": "in_progress",
+                        },
+                    },
+                })
+                _event_count += 1
                 continue
             if item is _sentinel:
                 logger.info("Keepalive reader sentinel received, total events: %d", _event_count)

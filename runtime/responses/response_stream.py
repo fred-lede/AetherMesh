@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import uuid
 from typing import Any, Iterable
 
@@ -9,6 +10,7 @@ from runtime.responses.output_converter import (
     make_response_start_event,
     make_response_stream_error,
     make_response_completed_event,
+    response_created_at,
 )
 
 logger = logging.getLogger("responses.stream")
@@ -16,6 +18,15 @@ logger = logging.getLogger("responses.stream")
 
 class ResponseStreamEncoder:
     """Encode events as Codex-compatible SSE format: `data: {flat_json}\n\n`."""
+
+    TERMINAL_EVENT_TYPES = frozenset(
+        {"response.completed", "response.incomplete", "response.failed", "error"}
+    )
+    _MAX_TRACKED_STREAMS = 256
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._sequences: dict[str, int] = {}
 
     def encode(self, event: dict[str, Any]) -> str:
         event_type = event.get("type", "event")
@@ -25,10 +36,24 @@ class ResponseStreamEncoder:
             for k, v in data.items():
                 if k != "type":
                     flat[k] = v
+        flat["sequence_number"] = self._next_sequence(event_type, flat)
         return f"event: {event_type}\ndata: {json.dumps(flat, ensure_ascii=False, default=str)}\n\n"
 
     def encode_done(self) -> str:
         return "data: [DONE]\n\n"
+
+    def _next_sequence(self, event_type: str, flat: dict[str, Any]) -> int:
+        response = flat.get("response")
+        stream_key = str(response["id"]) if isinstance(response, dict) and response.get("id") else "__unscoped__"
+        with self._lock:
+            sequence = self._sequences.get(stream_key, 0)
+            if event_type in self.TERMINAL_EVENT_TYPES:
+                self._sequences.pop(stream_key, None)
+                return sequence
+            if len(self._sequences) >= self._MAX_TRACKED_STREAMS and stream_key not in self._sequences:
+                self._sequences.pop(next(iter(self._sequences)), None)
+            self._sequences[stream_key] = sequence + 1
+        return sequence
 
 
 response_stream_encoder = ResponseStreamEncoder()
@@ -44,7 +69,13 @@ def wrap_streaming_chunks(
         "type": "response.in_progress",
         "data": {
             "type": "response.in_progress",
-            "response": {"id": response_id, "object": "response", "model": model, "status": "in_progress"},
+            "response": {
+                "id": response_id,
+                "object": "response",
+                "created_at": response_created_at(),
+                "model": model,
+                "status": "in_progress",
+            },
         },
     })
 

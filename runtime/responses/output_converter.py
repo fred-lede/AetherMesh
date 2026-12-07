@@ -200,6 +200,23 @@ def _stringify_arguments(args: Any) -> str:
     return json.dumps(args, ensure_ascii=False, separators=(",", ":"))
 
 
+def response_created_at() -> int:
+    return int(time.time())
+
+
+def response_usage(usage: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(usage, dict):
+        usage = {}
+    input_tokens = int(usage.get("input_tokens", usage.get("prompt_tokens", 0)) or 0)
+    output_tokens = int(usage.get("output_tokens", usage.get("completion_tokens", 0)) or 0)
+    total_tokens = int(usage.get("total_tokens", input_tokens + output_tokens) or 0)
+    return {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "total_tokens": total_tokens,
+    }
+
+
 def make_response_start_event(
     response_id: str,
     model: str,
@@ -211,6 +228,7 @@ def make_response_start_event(
             "response": {
                 "id": response_id,
                 "object": "response",
+                "created_at": response_created_at(),
                 "model": model,
                 "status": "in_progress",
                 "output": [],
@@ -231,7 +249,9 @@ def make_response_stream_error(
             "response": {
                 "id": response_id,
                 "object": "response",
+                "created_at": response_created_at(),
                 "status": "failed",
+                "usage": response_usage(None),
                 "error": {"message": error_message, "type": "server_error", "code": "server_error"},
             },
         },
@@ -251,11 +271,12 @@ def make_response_completed_event(
             "response": {
                 "id": response_id,
                 "object": "response",
+                "created_at": response_created_at(),
                 "model": model,
                 "status": "completed",
                 "output": _response_output_from_text(output_text),
                 "output_text": output_text,
-                "usage": usage or {},
+                "usage": response_usage(usage),
             },
         },
     }

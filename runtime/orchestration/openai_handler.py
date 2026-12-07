@@ -1016,6 +1016,7 @@ class RouterService:
     ) -> Iterable[str]:
         self._ensure_registry()
         from runtime.responses.input_converter import responses_input_to_messages
+        from runtime.responses.output_converter import response_created_at, response_usage
         from runtime.responses.response_stream import wrap_streaming_chunks, response_stream_encoder
         from runtime.responses.response_runtime import response_runtime
 
@@ -1100,8 +1101,10 @@ class RouterService:
                     "response": {
                         "id": response_id,
                         "object": "response",
+                        "created_at": response_created_at(),
                         "model": model,
                         "status": "failed",
+                        "usage": response_usage(outer_state.get("usage")),
                         "error": {"message": str(exc), "type": "server_error", "code": code},
                     },
                 },
