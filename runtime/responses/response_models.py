@@ -100,20 +100,10 @@ class OutputItem:
         elif self.type == OutputItemType.FUNCTION_CALL:
             d["call_id"] = self.call_id or self.tool_call_id
             d["name"] = self.tool_name
-            d["parsed_arguments"] = self._parse_arguments()
             d["arguments"] = self.arguments
         elif self.type == OutputItemType.REASONING:
             d["content"] = [p.to_dict() for p in self.content]
         return d
-
-    def _parse_arguments(self) -> Any:
-        import json
-        if not self.arguments:
-            return {}
-        try:
-            return json.loads(self.arguments)
-        except (json.JSONDecodeError, TypeError):
-            return self.arguments
 
 
 @dataclass
@@ -221,6 +211,7 @@ def make_tool_call_output(
     arguments: str,
 ) -> OutputItem:
     return OutputItem(
+        id=f"fc_{uuid.uuid4().hex[:16]}",
         type=OutputItemType.FUNCTION_CALL,
         call_id=tool_call_id,
         tool_call_id=tool_call_id,

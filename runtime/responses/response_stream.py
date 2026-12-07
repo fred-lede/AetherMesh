@@ -387,6 +387,7 @@ def _make_tool_call_item_added_event(
                 "type": "function_call",
                 "call_id": call_id,
                 "name": name,
+                "arguments": "",
                 "status": "in_progress",
             },
         },
