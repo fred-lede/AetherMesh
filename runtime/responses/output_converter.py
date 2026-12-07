@@ -26,6 +26,7 @@ def chat_completion_to_response(
     metadata: dict[str, Any] | None = None,
     include: list[str] | None = None,
 ) -> ResponseObject:
+    del include  # reasoning is now always part of the output
     resp = ResponseObject(
         id=response_id or f"resp_{uuid.uuid4().hex[:24]}",
         model=model,
@@ -42,20 +43,15 @@ def chat_completion_to_response(
         total_tokens=usage_data.get("total_tokens", 0),
     )
 
-    include_set = set(include or [])
-
     choices = completion.get("choices", [])
     for choice in choices:
         message = choice.get("message", {})
         content = str(message.get("content") or "")
         tool_calls = message.get("tool_calls") or []
-        reasoning = message.get("reasoning")
+        reasoning = message.get("reasoning_content") or message.get("reasoning")
 
         output_items = _message_to_output_items(content, tool_calls, reasoning=reasoning)
         resp.output.extend(output_items)
-
-        if "reasoning" in include_set and reasoning:
-            resp.output.append(_make_reasoning_output(str(reasoning)))
 
         reason = incomplete_reason(str(choice.get("finish_reason") or ""))
         if reason:
@@ -91,11 +87,11 @@ def _message_to_output_items(
 ) -> list[OutputItem]:
     items: list[OutputItem] = []
 
-    if content:
-        items.append(make_text_output(content))
-
     if reasoning:
         items.append(_make_reasoning_output(str(reasoning)))
+
+    if content:
+        items.append(make_text_output(content))
 
     if tool_calls:
         for tc in tool_calls:
@@ -111,6 +107,7 @@ def _message_to_output_items(
 
 def _make_reasoning_output(text: str) -> OutputItem:
     return OutputItem(
+        id=f"rs_{uuid.uuid4().hex[:16]}",
         type=OutputItemType.REASONING,
         content=[ContentPart(type=ContentPartType.REASONING, text=text)],
     )

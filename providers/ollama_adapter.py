@@ -132,6 +132,10 @@ class OllamaAdapter(ProviderAdapter):
             message = item.get("message", {})
             delta: dict[str, Any] = {"role": "assistant"}
 
+            thinking = str(message.get("thinking") or "")
+            if thinking:
+                delta["reasoning_content"] = thinking
+
             content = str(message.get("content") or "")
             if content:
                 combined_content = f"{pending_text_tool_content}{content}"
@@ -1063,6 +1067,7 @@ class OllamaAdapter(ProviderAdapter):
         message = data.get("message", {})
         tool_calls = self._to_openai_tool_calls(message.get("tool_calls"))
         content = str(message.get("content") or "")
+        thinking = str(message.get("thinking") or "")
         if not tool_calls:
             tool_calls = self._text_to_openai_tool_calls(content)
             if tool_calls:
@@ -1075,6 +1080,13 @@ class OllamaAdapter(ProviderAdapter):
             "completion_tokens": data.get("eval_count", 0),
             "total_tokens": data.get("prompt_eval_count", 0) + data.get("eval_count", 0),
         }
+        completion_message: dict[str, Any] = {
+            "role": "assistant",
+            "content": content,
+            "tool_calls": tool_calls,
+        }
+        if thinking:
+            completion_message["reasoning_content"] = thinking
         return {
             "id": f"chatcmpl-{uuid.uuid4().hex}",
             "object": "chat.completion",
@@ -1083,11 +1095,7 @@ class OllamaAdapter(ProviderAdapter):
             "choices": [
                 {
                     "index": 0,
-                    "message": {
-                        "role": "assistant",
-                        "content": content,
-                        "tool_calls": tool_calls,
-                    },
+                    "message": completion_message,
                     "finish_reason": finish_reason,
                 }
             ],

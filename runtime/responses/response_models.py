@@ -102,7 +102,11 @@ class OutputItem:
             d["name"] = self.tool_name
             d["arguments"] = self.arguments
         elif self.type == OutputItemType.REASONING:
-            d["content"] = [p.to_dict() for p in self.content]
+            d["summary"] = [
+                {"type": "summary_text", "text": part.text}
+                for part in self.content
+                if part.text
+            ]
         return d
 
 
