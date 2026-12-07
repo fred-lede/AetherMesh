@@ -69,3 +69,38 @@ def test_failed_event_matches_the_stream_schema() -> None:
     usage = failed["response"]["usage"]
     assert isinstance(usage["input_tokens"], int)
     assert isinstance(usage["output_tokens"], int)
+
+
+def test_every_in_progress_event_carries_the_model() -> None:
+    events = _events(_text_chunks())
+    in_progress = [event for event in events if event["type"] == "response.in_progress"]
+    assert in_progress
+    for event in in_progress:
+        assert event["response"]["model"] == "test-model"
+
+
+def test_keepalive_frames_carry_the_response_model() -> None:
+    import asyncio
+    import time
+
+    from router.openai.responses_adapter import _stream_with_keepalive
+
+    def slow_chunks():
+        for frame in wrap_streaming_chunks(iter(_text_chunks()), "resp_keepalive", "gemma4:e4b"):
+            yield frame
+            if "response.output_text.delta" in frame:
+                time.sleep(0.2)
+
+    async def collect() -> list[dict[str, Any]]:
+        events: list[dict[str, Any]] = []
+        async for frame in _stream_with_keepalive(slow_chunks(), keepalive_interval=0.05):
+            for line in frame.splitlines():
+                if line.startswith("data: ") and line.strip() != "data: [DONE]":
+                    events.append(json.loads(line[len("data: ") :]))
+        return events
+
+    events = asyncio.run(collect())
+    keepalives = [event for event in events if event["type"] == "response.in_progress"]
+    assert keepalives, "expected at least one keepalive frame"
+    for event in keepalives:
+        assert event["response"]["model"] == "gemma4:e4b"

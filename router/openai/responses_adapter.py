@@ -24,7 +24,21 @@ async def _stream_with_keepalive(
     _q: q_module.Queue = q_module.Queue(maxsize=100)
     _sentinel = object()
     _response_id: str = ""
+    _response_model: str = ""
     _event_count: int = 0
+
+    def _note_frame(item: Any) -> None:
+        nonlocal _response_id, _response_model
+        if not isinstance(item, str) or "response.created" not in item:
+            return
+        try:
+            parsed = json.loads(item.split("data: ", 1)[1].rstrip())
+        except (IndexError, json.JSONDecodeError):
+            return
+        response = parsed.get("response") or {}
+        _response_id = str(response.get("id", "") or "") or _response_id
+        _response_model = str(response.get("model", "") or "") or _response_model
+        logger.info("Captured response_id: %s", _response_id)
 
     def _reader() -> None:
         try:
@@ -55,6 +69,7 @@ async def _stream_with_keepalive(
                             "id": _response_id,
                             "object": "response",
                             "created_at": response_created_at(),
+                            "model": _response_model,
                             "status": "in_progress",
                         },
                     },
@@ -67,14 +82,8 @@ async def _stream_with_keepalive(
             if isinstance(item, BaseException):
                 logger.error("Keepalive reader exception item: %s", item)
                 raise item
-            if not _response_id and "response.created" in item:
-                try:
-                    data_part = item.split("data: ", 1)[1].rstrip()
-                    parsed = json.loads(data_part)
-                    _response_id = parsed.get("response", {}).get("id", "")
-                    logger.info("Captured response_id: %s", _response_id)
-                except (IndexError, json.JSONDecodeError):
-                    pass
+            if not _response_id or not _response_model:
+                _note_frame(item)
             try:
                 data_json = item.split("data: ", 1)[1].rstrip()
                 event_type = json.loads(data_json).get("type", "?")
