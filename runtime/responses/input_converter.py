@@ -40,6 +40,43 @@ def responses_input_to_messages(
     return messages
 
 
+def response_output_to_messages(output: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Replay a stored response's output items as Chat Completions messages.
+
+    Used to expand ``previous_response_id``: the spec expects the prior turn's
+    items to become part of the next request's context.
+    """
+    messages: list[dict[str, Any]] = []
+    for item in output or []:
+        if not isinstance(item, dict):
+            continue
+        item_type = str(item.get("type", ""))
+        if item_type == "message":
+            content = _content_list_to_various(item.get("content") or [])
+            if content:
+                messages.append({"role": str(item.get("role") or "assistant"), "content": content})
+        elif item_type == "function_call":
+            messages.append({
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{
+                    "id": str(item.get("call_id", "")),
+                    "type": "function",
+                    "function": {
+                        "name": str(item.get("name", "")),
+                        "arguments": _stringify_arguments(item.get("arguments") or "{}"),
+                    },
+                }],
+            })
+        elif item_type == "function_call_output":
+            messages.append({
+                "role": "tool",
+                "tool_call_id": str(item.get("call_id", "")),
+                "content": item.get("output", ""),
+            })
+    return messages
+
+
 def _truncate_input_list(
     items: list[Any],
     max_tokens: int | None = None,

@@ -10,6 +10,7 @@ from typing import Any
 class ResponseStatus(Enum):
     COMPLETED = "completed"
     IN_PROGRESS = "in_progress"
+    INCOMPLETE = "incomplete"
     FAILED = "failed"
     CANCELLED = "cancelled"
     REQUIRES_ACTION = "requires_action"
@@ -166,18 +167,21 @@ class ResponseObject:
     error: dict[str, Any] | None = None
     previous_response_id: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
+    incomplete_details: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
             "id": self.id,
             "object": self.object,
-            "created": self.created,
+            "created_at": self.created,
             "model": self.model,
             "status": self.status.value,
             "output": [item.to_dict() for item in self.output],
             "output_text": self.output_text(),
             "usage": self.usage.to_dict(),
         }
+        if self.incomplete_details:
+            d["incomplete_details"] = self.incomplete_details
         if self.instructions:
             d["instructions"] = self.instructions
         if self.error:

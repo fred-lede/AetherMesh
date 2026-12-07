@@ -57,7 +57,31 @@ def chat_completion_to_response(
         if "reasoning" in include_set and reasoning:
             resp.output.append(_make_reasoning_output(str(reasoning)))
 
+        reason = incomplete_reason(str(choice.get("finish_reason") or ""))
+        if reason:
+            resp.status = ResponseStatus.INCOMPLETE
+            resp.incomplete_details = {"reason": reason}
+
     return resp
+
+
+def incomplete_reason(finish_reason: str) -> str:
+    """Map a Chat Completions finish reason onto the spec's incomplete reasons."""
+    if finish_reason in {"length", "max_tokens"}:
+        return "max_output_tokens"
+    if finish_reason in {"content_filter", "refusal"}:
+        return "content_filter"
+    return ""
+
+
+def incomplete_details_for(chunk: dict[str, Any] | None) -> dict[str, Any] | None:
+    for choice in (chunk or {}).get("choices") or []:
+        if not isinstance(choice, dict):
+            continue
+        reason = incomplete_reason(str(choice.get("finish_reason") or ""))
+        if reason:
+            return {"reason": reason}
+    return None
 
 
 def _message_to_output_items(
@@ -263,21 +287,27 @@ def make_response_completed_event(
     model: str,
     usage: dict[str, Any] | None = None,
     output_text: str = "",
+    incomplete_details: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    incomplete = bool(incomplete_details)
+    event_type = "response.incomplete" if incomplete else "response.completed"
+    response: dict[str, Any] = {
+        "id": response_id,
+        "object": "response",
+        "created_at": response_created_at(),
+        "model": model,
+        "status": "incomplete" if incomplete else "completed",
+        "output": _response_output_from_text(output_text),
+        "output_text": output_text,
+        "usage": response_usage(usage),
+    }
+    if incomplete:
+        response["incomplete_details"] = incomplete_details
     return {
-        "type": "response.completed",
+        "type": event_type,
         "data": {
-            "type": "response.completed",
-            "response": {
-                "id": response_id,
-                "object": "response",
-                "created_at": response_created_at(),
-                "model": model,
-                "status": "completed",
-                "output": _response_output_from_text(output_text),
-                "output_text": output_text,
-                "usage": response_usage(usage),
-            },
+            "type": event_type,
+            "response": response,
         },
     }
 

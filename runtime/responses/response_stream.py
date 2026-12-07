@@ -7,6 +7,7 @@ import uuid
 from typing import Any, Iterable
 
 from runtime.responses.output_converter import (
+    incomplete_details_for,
     make_response_start_event,
     make_response_stream_error,
     make_response_completed_event,
@@ -186,6 +187,7 @@ def wrap_streaming_chunks(
                     model,
                     usage=_responses_usage(chunk),
                     output_text=full_text,
+                    incomplete_details=incomplete_details_for(chunk),
                 )
                 _append_tool_call_outputs(completed_event, tool_calls)
                 yield response_stream_encoder.encode(
@@ -221,6 +223,7 @@ def wrap_streaming_chunks(
             response_id, model,
             usage=_responses_usage(last_chunk or {}),
             output_text=full_text,
+            incomplete_details=incomplete_details_for(last_chunk),
         )
         _append_tool_call_outputs(completed_event, tool_calls)
         yield response_stream_encoder.encode(

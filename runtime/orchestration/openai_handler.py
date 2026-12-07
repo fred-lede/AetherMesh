@@ -710,7 +710,12 @@ class RouterService:
         input_value = payload.get("input", "")
         stream = payload.get("stream", False)
 
-        messages = responses_input_to_messages(input_value, instructions=instructions)
+        messages = responses_input_to_messages(
+            input_value,
+            instructions=instructions,
+            truncation=str(payload.get("truncation") or "auto"),
+        )
+        messages = self._extend_with_previous_response(messages, previous_response_id)
         self._trace_responses(
             "input_converted",
             response_id=response_id,
@@ -725,6 +730,7 @@ class RouterService:
         chat_payload.pop("previous_response_id", None)
         chat_payload.pop("store", None)
         chat_payload.pop("stream", None)
+        chat_payload.pop("truncation", None)
 
         provider, worker = self._resolve_provider_and_worker(chat_payload, allow_queue=True)
         self._trace_responses(
@@ -735,7 +741,7 @@ class RouterService:
             effective_payload=chat_payload,
         )
 
-        original_payload = dict(payload)
+        original_payload = self._responses_native_payload(payload)
         original_payload.pop("stream", None)
         effective_payload = self._normalize_payload_for_provider(chat_payload, provider, worker)
         adapter_instance = self._adapter(provider, worker)
@@ -1026,7 +1032,12 @@ class RouterService:
         previous_response_id = str(payload.get("previous_response_id", ""))
         metadata = payload.get("metadata", {})
         input_value = payload.get("input", "")
-        messages = responses_input_to_messages(input_value, instructions=instructions)
+        messages = responses_input_to_messages(
+            input_value,
+            instructions=instructions,
+            truncation=str(payload.get("truncation") or "auto"),
+        )
+        messages = self._extend_with_previous_response(messages, previous_response_id)
         self._trace_responses(
             "stream.input_converted",
             response_id=response_id,
@@ -1041,6 +1052,8 @@ class RouterService:
         chat_payload.pop("previous_response_id", None)
         chat_payload.pop("store", None)
         chat_payload.pop("stream", None)
+        chat_payload.pop("truncation", None)
+        chat_payload = self._apply_generation_defaults(chat_payload)
 
         provider, worker = self._resolve_provider_and_worker(chat_payload, allow_queue=True)
         effective_payload = self._normalize_payload_for_provider(chat_payload, provider, worker)
@@ -1061,6 +1074,10 @@ class RouterService:
         )
         outer_state: dict[str, Any] = {"provider": provider, "worker": worker, "payload": effective_payload}
         last_chunk_ref: list[dict[str, Any] | None] = [None]
+        streamed_text: list[str] = []
+        streamed_tool_calls: dict[int, dict[str, Any]] = {}
+        streamed_finish: list[str] = []
+        store_streamed = payload.get("store", True) is not False
 
         def _set_stream_adapter(adapter: Any) -> None:
             if stream_adapter_ref is not None:
@@ -1071,6 +1088,26 @@ class RouterService:
             for chunk in raw_chunks:
                 if isinstance(chunk, dict):
                     last_chunk_ref[0] = chunk
+                    for choice in chunk.get("choices") or []:
+                        if not isinstance(choice, dict):
+                            continue
+                        if choice.get("finish_reason"):
+                            streamed_finish.append(str(choice["finish_reason"]))
+                        delta = choice.get("delta") or {}
+                        piece = delta.get("content")
+                        if isinstance(piece, str) and piece:
+                            streamed_text.append(piece)
+                        for call in delta.get("tool_calls") or []:
+                            if not isinstance(call, dict):
+                                continue
+                            slot = streamed_tool_calls.setdefault(int(call.get("index", 0)), {"id": "", "name": "", "arguments": ""})
+                            if call.get("id"):
+                                slot["id"] = str(call["id"])
+                            function = call.get("function") or {}
+                            if function.get("name"):
+                                slot["name"] = str(function["name"])
+                            if function.get("arguments"):
+                                slot["arguments"] += str(function["arguments"])
                 yield chunk
 
         def _finalize(error: bool, error_code: str = "") -> None:
@@ -1192,6 +1229,17 @@ class RouterService:
                 yield from error_yield(exc)
             finally:
                 _finalize(stream_error)
+                if store_streamed and not stream_error:
+                    self._register_streamed_response(
+                        response_id=response_id,
+                        model=model,
+                        instructions=instructions,
+                        previous_response_id=previous_response_id,
+                        text="".join(streamed_text),
+                        tool_calls=streamed_tool_calls,
+                        finish_reason=streamed_finish[-1] if streamed_finish else "",
+                        last_chunk=last_chunk_ref[0],
+                    )
                 pt = 0
                 ct = 0
                 last_chunk = last_chunk_ref[0]
@@ -1215,6 +1263,47 @@ class RouterService:
 
         return stream_yield()
 
+
+    def _register_streamed_response(
+        self,
+        *,
+        response_id: str,
+        model: str,
+        instructions: str,
+        previous_response_id: str,
+        text: str,
+        tool_calls: dict[int, dict[str, Any]],
+        finish_reason: str,
+        last_chunk: dict[str, Any] | None,
+    ) -> None:
+        """Make a streamed response retrievable, as ``store: true`` promises."""
+        from runtime.responses.response_runtime import response_runtime
+
+        message: dict[str, Any] = {"role": "assistant", "content": text}
+        if tool_calls:
+            message["tool_calls"] = [
+                {
+                    "id": call.get("id") or f"call_{response_id}_{index}",
+                    "type": "function",
+                    "function": {"name": call.get("name", ""), "arguments": call.get("arguments") or "{}"},
+                }
+                for index, call in sorted(tool_calls.items())
+            ]
+        completion = {
+            "model": model,
+            "choices": [{"index": 0, "message": message, "finish_reason": finish_reason or "stop"}],
+            "usage": (last_chunk or {}).get("usage") or {},
+        }
+        try:
+            response_runtime.from_completion(
+                completion,
+                model=model,
+                response_id=response_id,
+                instructions=instructions,
+                previous_response_id=previous_response_id,
+            )
+        except Exception:
+            logger.warning("could not store streamed response %s", response_id, exc_info=True)
 
     def get_response(self, response_id: str) -> dict[str, Any]:
         from runtime.responses.response_runtime import response_runtime
@@ -1703,6 +1792,39 @@ class RouterService:
             if entry.get("name") == model:
                 return "thinking" in (entry.get("capabilities") or [])
         return False
+
+    def _extend_with_previous_response(
+        self, messages: list[dict[str, Any]], previous_response_id: str
+    ) -> list[dict[str, Any]]:
+        """Prepend the stored output of ``previous_response_id`` to the messages."""
+        if not previous_response_id:
+            return messages
+        from runtime.responses.input_converter import response_output_to_messages
+        from runtime.responses.response_runtime import response_runtime
+
+        stored = response_runtime.get(previous_response_id)
+        if stored is None:
+            logger.warning(
+                "previous_response_id %s is not in the response store; continuing without history",
+                previous_response_id,
+            )
+            return messages
+        history = response_output_to_messages(stored.to_dict().get("output") or [])
+        if not history:
+            return messages
+        return [*history, *messages]
+
+    @staticmethod
+    def _responses_native_payload(payload: dict[str, Any]) -> dict[str, Any]:
+        """Chat-style token keys are not valid on a native /responses call."""
+        native = dict(payload)
+        injected = native.pop("max_completion_tokens", None)
+        fallback = native.pop("max_tokens", None)
+        if native.get("max_output_tokens") is None:
+            cap = injected or fallback
+            if cap is not None:
+                native["max_output_tokens"] = cap
+        return native
 
     @staticmethod
     def _ensure_openai_tools(tools: Any) -> Any:
