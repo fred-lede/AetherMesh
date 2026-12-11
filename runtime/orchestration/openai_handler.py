@@ -90,6 +90,31 @@ class StreamResult:
     adapter: Any = None
 
 
+_UNCONFIGURED_PROVIDER_PATTERNS = (
+    "is not configured",
+    "not configured",
+    "no api key",
+    "missing api key",
+    "api key not",
+    "unknown provider",
+    "unsupported provider",
+    "no such provider",
+)
+
+
+def _is_unconfigured_provider(exc: BaseException) -> bool:
+    """True when the provider could not be built at all (no credential, unknown provider)."""
+    text = str(exc).lower()
+    return any(pattern in text for pattern in _UNCONFIGURED_PROVIDER_PATTERNS)
+
+
+def _unconfigured_provider_code(exc: BaseException) -> str:
+    text = str(exc).lower()
+    if "key" in text:
+        return "authentication_error"
+    return "provider_error"
+
+
 class RouterService:
     def __init__(self) -> None:
         self.registry = settings.model_registry()
@@ -1234,6 +1259,38 @@ class RouterService:
                 raw_chunks = adapter_instance.stream(outer_state["payload"])
                 yield from wrap_streaming_chunks(_with_tracking(raw_chunks), response_id, outer_state["payload"].get("model", model))
             except Exception as exc:
+                if _is_unconfigured_provider(exc):
+                    fallback = self._local_ollama_fallback(chat_payload)
+                    if fallback is not None:
+                        effective_payload, worker = fallback
+                        self._record_default_model_fallback(
+                            chat_payload,
+                            effective_payload,
+                            str(outer_state.get("provider", "")),
+                            _unconfigured_provider_code(exc),
+                            worker,
+                        )
+                        outer_state["provider"] = str((worker or {}).get("provider") or "ollama")
+                        outer_state["worker"] = worker
+                        outer_state["payload"] = effective_payload
+                        self._trace_responses(
+                            "stream.default_model_fallback",
+                            response_id=response_id,
+                            provider=outer_state["provider"],
+                            worker=worker,
+                            effective_payload=effective_payload,
+                            error=str(exc),
+                        )
+                        try:
+                            fallback_adapter = self._adapter(outer_state["provider"], worker)
+                            _set_stream_adapter(fallback_adapter)
+                            raw_chunks = fallback_adapter.stream(effective_payload)
+                            yield from wrap_streaming_chunks(_with_tracking(raw_chunks), response_id, effective_payload.get("model", model))
+                        except Exception as fallback_exc:
+                            stream_error = True
+                            stream_error_code = self._classify_error_text(str(fallback_exc))
+                            yield from error_yield(fallback_exc, self._classify_error_text(str(fallback_exc)))
+                        return
                 stream_error = True
                 stream_error_code = self._classify_error_text(str(exc))
                 yield from error_yield(exc)
