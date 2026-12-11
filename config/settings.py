@@ -415,6 +415,20 @@ class Settings:
             return str(fallback.get("ollama_base_url", "") or "").strip().rstrip("/")
         return ""
 
+    def default_fallback_model(self) -> str:
+        fallback = self.routing_rules_config().get("fallback", {})
+        if isinstance(fallback, dict):
+            configured = str(fallback.get("default_model", "") or "").strip()
+            if configured:
+                return configured
+        return self.ollama_fallback_model()
+
+    def default_fallback_provider(self) -> str:
+        fallback = self.routing_rules_config().get("fallback", {})
+        if isinstance(fallback, dict):
+            return str(fallback.get("default_provider", "") or "").strip()
+        return ""
+
     def cluster_config(self) -> dict[str, Any]:
         return self.load_yaml("cluster.yaml")
 

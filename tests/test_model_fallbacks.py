@@ -121,6 +121,7 @@ def test_capability_fallback_is_recorded(monkeypatch: MonkeyPatch) -> None:
     monkeypatch.setattr(service, "_required_capabilities", lambda payload: {"vision"})
     monkeypatch.setattr(service, "_find_registry_model", lambda model: {"name": model, "capabilities": ["chat"]})
     monkeypatch.setattr(service, "_model_supports_required", lambda model, required: False)
+    monkeypatch.setattr(type(openai_handler.settings), "default_fallback_model", lambda self: "")
     monkeypatch.setattr(
         service,
         "_configured_ollama_fallback",

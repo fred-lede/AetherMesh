@@ -247,7 +247,7 @@ def create_messages_routes(app, anthropic_service: AnthropicRouter):
                     fallback_model, fallback_worker = fallback
                     fallback_payload = dict(openai_payload)
                     fallback_payload["model"] = fallback_model
-                    provider = "ollama"
+                    provider = str((fallback_worker or {}).get("provider") or "ollama")
                     worker = fallback_worker
                     adapter = anthropic_service._adapter(provider, worker)
                     iterator = iter(adapter.stream(fallback_payload))
@@ -345,34 +345,35 @@ def create_messages_routes(app, anthropic_service: AnthropicRouter):
                 fallback_model, fallback_worker = fallback
                 fallback_payload = dict(openai_payload)
                 fallback_payload["model"] = fallback_model
+                fallback_provider = str((fallback_worker or {}).get("provider") or "ollama")
                 logger.warning(
-                    "Falling back %s/%s to local Ollama model=%s after provider error: %s",
+                    "Falling back %s/%s to default model=%s after provider error: %s",
                     provider, model, fallback_model, exc,
                 )
                 try:
-                    fallback_adapter = anthropic_service._adapter("ollama", fallback_worker)
+                    fallback_adapter = anthropic_service._adapter(fallback_provider, fallback_worker)
                     response = fallback_adapter.chat(fallback_payload)
                     fallback_latency_ms = (time.time() - start_time) * 1000
                     usage = response.get("usage") or {}
                     request_metrics.record_request(RequestRecord(
-                        request_id=request_id, model=model, provider="ollama",
+                        request_id=request_id, model=model, provider=fallback_provider,
                         endpoint="/v1/messages", streaming=False, latency_ms=fallback_latency_ms,
                         input_tokens=usage.get("prompt_tokens", 0),
                         output_tokens=usage.get("completion_tokens", 0),
                     ))
-                    routing_engine.set_provider_latency("ollama", fallback_latency_ms)
-                    routing_engine.set_provider_health("ollama", True)
+                    routing_engine.set_provider_latency(fallback_provider, fallback_latency_ms)
+                    routing_engine.set_provider_health(fallback_provider, True)
                     _record_token_usage(
                         user_id=getattr(request.state, "user_id", None),
                         api_key_id=getattr(request.state, "api_key_id", None),
                         input_tokens=usage.get("prompt_tokens", 0),
                         output_tokens=usage.get("completion_tokens", 0),
-                        provider="ollama", model=model,
+                        provider=fallback_provider, model=model,
                     )
                     memory_manager.episodic.record(
                         session_id=request_id,
                         model=model,
-                        provider="ollama",
+                        provider=fallback_provider,
                         duration_ms=fallback_latency_ms,
                         success=True,
                         token_count=dict(usage) if usage else None,
@@ -381,7 +382,7 @@ def create_messages_routes(app, anthropic_service: AnthropicRouter):
                     return ASCIISafeJSONResponse(
                         content=result,
                         media_type="application/json; charset=utf-8",
-                        headers={"X-Request-Id": request_id, "X-AIIH-Fallback": f"{provider}->ollama"},
+                        headers={"X-Request-Id": request_id, "X-AIIH-Fallback": f"{provider}->{fallback_provider}"},
                     )
                 except ProviderError as fallback_exc:
                     logger.error("Local fallback failed for model=%s: %s", fallback_model, fallback_exc)

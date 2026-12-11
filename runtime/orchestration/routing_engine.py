@@ -713,7 +713,7 @@ class ModelRoutingEngine:
         return None
 
     def _fallback_status(self) -> dict[str, Any]:
-        configured_model = settings.ollama_fallback_model()
+        configured_model = settings.default_fallback_model()
         configured_base_url = settings.ollama_fallback_base_url()
         registry_models = settings.model_registry().get("models", [])
         resolved = None
@@ -721,7 +721,7 @@ class ModelRoutingEngine:
 
         if configured_model:
             configured = self._find_in_registry(configured_model, registry_models)
-            if configured and str(configured.get("provider", "ollama")).lower() == "ollama":
+            if configured is not None:
                 resolved = configured
                 source = "configured"
 
@@ -738,9 +738,11 @@ class ModelRoutingEngine:
                 worker = self._worker_for_model(resolved_model, resolved_model, registry_models)
 
         return {
+            "default_model": configured_model,
             "ollama_default_model": configured_model,
             "ollama_base_url": configured_base_url,
             "resolved_model": resolved_model,
+            "resolved_provider": str((resolved or {}).get("provider", "")),
             "source": source if configured_model else "auto",
             "worker": worker,
         }

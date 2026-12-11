@@ -415,16 +415,36 @@ def find_registry_model(model: str, registry: dict[str, Any]) -> dict[str, Any] 
     return None
 
 
+def default_model_fallback(
+    required_capabilities: list[str] | set[str],
+    registry: dict[str, Any],
+) -> tuple[str, dict[str, Any]] | None:
+    configured = settings.default_fallback_model()
+    if not configured:
+        return None
+    hint = settings.default_fallback_provider()
+    lookup = f"{hint}/{configured}" if hint and "/" not in configured else configured
+    model = find_registry_model(lookup, registry)
+    if model is None:
+        return None
+    provider = canonical_provider_name(str(model.get("provider", "ollama")))
+    required = set(required_capabilities or ["chat"])
+    if not required.issubset(set(model.get("capabilities", []))):
+        return None
+    name = str(model.get("name", ""))
+    if provider == "ollama":
+        return ollama_model_for_fallback(name, required, registry)
+    return name, {"provider": provider}
+
+
 def local_ollama_fallback(
     required_capabilities: list[str] | set[str],
     registry: dict[str, Any],
 ) -> tuple[str, dict[str, Any]] | None:
     required = set(required_capabilities or ["chat"])
-    configured_model = settings.ollama_fallback_model()
-    if configured_model:
-        configured = ollama_model_for_fallback(configured_model, required, registry)
-        if configured is not None:
-            return configured
+    default = default_model_fallback(required, registry)
+    if default is not None:
+        return default
     for model in registry.get("models", []):
         if str(model.get("provider", "ollama")).lower() != "ollama":
             continue

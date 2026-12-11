@@ -11,10 +11,15 @@ model_aliases:
   entries:
     # Claude tier → local model mapping
     claude-sonnet-4-agnes: agnes-3.0-flash      # Opus tier — strongest reasoning(5090)
-    claude-sonnet-4-6: iq3_s       # Sonnet tier — balanced all-round(5090)
-    claude-3-5-haiku: inkling-2-mini:26b-a5b       # Haiku tier — fast & light (4070)
+    claude-sonnet-4-6: qwen3.8-basalt       # Sonnet tier — balanced all-round(5090)
+    claude-3-5-haiku: Ternary-Bonsai-2.5-27B-Q2_0-mtp      # Haiku tier — fast & light (4070)
 
 fallback:
+  # Default model served when the requested provider fails. Any provider is
+  # allowed (custom providers included); it must satisfy the request's required
+  # capabilities, otherwise this entry is skipped. Falls back to
+  # ollama_default_model when omitted.
+  default_model: qwen3.8-basalt
   # Explicit local Ollama model used when cloud providers are rate-limited,
   # overloaded, or time out before a response starts.
   ollama_default_model: gemma4:e4b
