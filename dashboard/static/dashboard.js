@@ -2214,7 +2214,51 @@
       }
     }
 
+    async function loadFallbackModelOptions() {
+      const select = document.getElementById('fallback-model-select');
+      if (!select) return;
+      let data = {};
+      try {
+        data = await mutateDashboard('/api/model-fallbacks/options');
+      } catch (err) {
+        return;
+      }
+      const options = data.options || [];
+      select.innerHTML = options.map(option => `<option value="${option.value}">${option.label}</option>`).join('');
+      const qualified = data.current_provider ? `${data.current_provider}/${data.current}` : '';
+      const values = [...select.options].map(option => option.value);
+      if (values.includes(qualified)) {
+        select.value = qualified;
+      } else if (values.includes(data.current)) {
+        select.value = data.current;
+      }
+    }
+
+    async function saveDefaultFallbackModel(event) {
+      const select = document.getElementById('fallback-model-select');
+      const button = document.getElementById('fallback-model-save');
+      const statusEl = document.getElementById('fallback-model-status');
+      if (!select || !select.value) return;
+      const done = setButtonBusy(button, 'Saving...');
+      if (statusEl) statusEl.textContent = '';
+      try {
+        const result = await mutateDashboard('/api/model-fallbacks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: select.value }),
+        });
+        if (statusEl) statusEl.textContent = `Saved: ${result.model || select.value}`;
+        await loadFallbackModelOptions();
+        await refresh();
+      } catch (err) {
+        if (statusEl) statusEl.textContent = `Failed: ${err.message}`;
+      } finally {
+        done();
+      }
+    }
+
     if (document.getElementById('notifications-panel')) {
       loadNotificationSettings().catch(() => {});
       loadServiceControl().catch(() => {});
+      loadFallbackModelOptions().catch(() => {});
     }

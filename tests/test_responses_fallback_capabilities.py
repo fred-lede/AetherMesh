@@ -25,6 +25,7 @@ def _registry() -> dict[str, Any]:
 def _service() -> RouterService:
     service = RouterService()
     service.registry = _registry()
+    service._adapter = lambda provider, worker: object()
     return service
 
 

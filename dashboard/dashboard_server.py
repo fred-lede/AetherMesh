@@ -25,7 +25,7 @@ from config.settings import settings
 from providers.http_client import get_session
 from providers.rerank_adapter import RerankAdapter
 from metrics.request_metrics import request_metrics
-from runtime.orchestration.provider_router import credential_pool_status, reload_credential_pools, custom_provider_status, reload_custom_providers
+from runtime.orchestration.provider_router import canonical_provider_name, credential_pool_status, reload_credential_pools, custom_provider_status, reload_custom_providers
 from runtime.orchestration import model_references, model_registry_store
 from runtime.orchestration.routing_engine import routing_engine
 from runtime.multi_agent import coordinator
@@ -1617,6 +1617,61 @@ def custom_providers_reload() -> dict[str, Any]:
     reloaded = reload_custom_providers()
     _notify_routers_custom_providers_reload()
     return {"ok": True, "providers": list(reloaded.keys())}
+
+
+@api.get("/model-fallbacks/options")
+def model_fallback_options() -> dict[str, Any]:
+    registry = settings.model_registry()
+    entries = [item for item in registry.get("models", []) if isinstance(item, dict) and item.get("name")]
+    counts: dict[str, int] = {}
+    for item in entries:
+        name = str(item.get("name"))
+        counts[name] = counts.get(name, 0) + 1
+    options: list[dict[str, Any]] = []
+    for item in entries:
+        name = str(item.get("name"))
+        provider = str(item.get("provider", "ollama"))
+        options.append({
+            "value": f"{provider}/{name}" if counts[name] > 1 else name,
+            "model": name,
+            "provider": provider,
+            "label": f"{name} ({provider})",
+            "local": provider.lower() == "ollama",
+            "capabilities": [str(c) for c in (item.get("capabilities") or [])],
+        })
+    return {
+        "options": options,
+        "current": settings.default_fallback_model(),
+        "current_provider": settings.default_fallback_provider(),
+        "ollama_default_model": settings.ollama_fallback_model(),
+    }
+
+
+@api.post("/model-fallbacks")
+def model_fallback_update(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    raw = str(body.get("model", "")).strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Fallback model is required")
+    hint, name = ("", raw)
+    if "/" in raw and not raw.startswith(("http://", "https://")):
+        hint, name = raw.split("/", 1)
+    match: dict[str, Any] | None = None
+    for item in settings.model_registry().get("models", []):
+        if not isinstance(item, dict) or str(item.get("name", "")) != name:
+            continue
+        if hint and canonical_provider_name(str(item.get("provider", ""))) != canonical_provider_name(hint):
+            continue
+        match = item
+        break
+    if match is None:
+        raise HTTPException(status_code=400, detail=f"Model '{raw}' is not in config/models.yaml")
+    settings.save_default_fallback_model(name, hint)
+    return {
+        "ok": True,
+        "model": name,
+        "provider": str(match.get("provider", hint)),
+        "ollama_default_model": settings.ollama_fallback_model(),
+    }
 
 
 _CAPABILITY_GROUPS: list[dict[str, str]] = [

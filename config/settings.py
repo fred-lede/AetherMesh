@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -428,6 +429,86 @@ class Settings:
         if isinstance(fallback, dict):
             return str(fallback.get("default_provider", "") or "").strip()
         return ""
+
+    _FALLBACK_KEY_RE = re.compile(r"^(\s*)(default_model|default_provider):(.*)$")
+
+    @staticmethod
+    def _yaml_scalar(value: str) -> str:
+        text = str(value)
+        if not text:
+            return '""'
+        needs_quote = (
+            text.strip() != text
+            or ": " in text
+            or " #" in text
+            or text[0] in "-?:[]{}#,`&*!|>'\"%@%"
+            or text.lower() in {"true", "false", "yes", "no", "null", "on", "off"}
+        )
+        if needs_quote:
+            escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+            return f'"{escaped}"'
+        return text
+
+    @staticmethod
+    def _fallback_block_start(lines: list[str]) -> int | None:
+        for index, line in enumerate(lines):
+            if line.rstrip() == "fallback:":
+                return index
+        return None
+
+    @staticmethod
+    def _fallback_block_end(lines: list[str], start: int) -> int:
+        index = start + 1
+        while index < len(lines):
+            stripped = lines[index].strip()
+            if stripped and not lines[index][:1].isspace() and not stripped.startswith("#"):
+                break
+            index += 1
+        return index
+
+    def save_default_fallback_model(self, model: str, provider: str = "") -> None:
+        name = str(model or "").strip()
+        hint = str(provider or "").strip()
+        if not name:
+            raise ValueError("default fallback model is required")
+        path = self.config_path("routing_rules.yaml")
+        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        start = self._fallback_block_start(lines)
+        if start is None:
+            if lines and lines[-1].strip():
+                lines.append("")
+            lines.append("fallback:")
+            lines.append(f"  default_model: {self._yaml_scalar(name)}")
+            if hint:
+                lines.append(f"  default_provider: {self._yaml_scalar(hint)}")
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return
+
+        end = self._fallback_block_end(lines, start)
+        updated: dict[str, str] = {"default_model": name}
+        if hint:
+            updated["default_provider"] = hint
+        written: set[str] = set()
+        rebuilt: list[str] = []
+        for index, line in enumerate(lines):
+            if index < start or index >= end:
+                rebuilt.append(line)
+                continue
+            match = self._FALLBACK_KEY_RE.match(line)
+            key = match.group(2) if match else ""
+            if key in updated:
+                rebuilt.append(f"{match.group(1)}{key}: {self._yaml_scalar(updated[key])}")
+                written.add(key)
+            elif key == "default_provider":
+                continue
+            else:
+                rebuilt.append(line)
+        insertion = start + 1
+        for key in ("default_model", "default_provider"):
+            if key in updated and key not in written:
+                rebuilt.insert(insertion, f"  {key}: {self._yaml_scalar(updated[key])}")
+                insertion += 1
+        path.write_text("\n".join(rebuilt) + "\n", encoding="utf-8")
 
     def cluster_config(self) -> dict[str, Any]:
         return self.load_yaml("cluster.yaml")

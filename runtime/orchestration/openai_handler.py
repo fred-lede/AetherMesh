@@ -350,10 +350,10 @@ class RouterService:
                 provider = str((fallback_worker or {}).get("provider") or "ollama")
                 worker = fallback_worker
                 effective_payload = fallback_payload
-                adapter_instance = self._adapter(provider, worker)
                 error = False
                 error_code = ""
                 try:
+                    adapter_instance = self._adapter(provider, worker)
                     fallback_response = adapter_instance.chat(effective_payload)
                     fallback_usage = fallback_response.get("usage") or {}
                     self._record_metrics(
@@ -409,10 +409,10 @@ class RouterService:
                 provider = str((fallback_worker or {}).get("provider") or "ollama")
                 worker = fallback_worker
                 effective_payload = fallback_payload
-                adapter_instance = self._adapter(provider, worker)
                 error = False
                 error_code = ""
                 try:
+                    adapter_instance = self._adapter(provider, worker)
                     fallback_response = adapter_instance.chat(effective_payload)
                     fallback_usage = fallback_response.get("usage") or {}
                     self._record_metrics(
@@ -945,10 +945,10 @@ class RouterService:
                 worker = fallback_worker
                 effective_payload = fallback_payload
                 model = str(fallback_payload.get("model") or model)
-                adapter_instance = self._adapter(provider, worker)
                 error = False
                 error_code = ""
                 try:
+                    adapter_instance = self._adapter(provider, worker)
                     completion = adapter_instance.chat(effective_payload)
                     response = chat_completion_to_response(
                         completion=completion,
@@ -998,10 +998,10 @@ class RouterService:
                 worker = fallback_worker
                 effective_payload = fallback_payload
                 model = str(fallback_payload.get("model") or model)
-                adapter_instance = self._adapter(provider, worker)
                 error = False
                 error_code = ""
                 try:
+                    adapter_instance = self._adapter(provider, worker)
                     completion = adapter_instance.chat(effective_payload)
                     response = chat_completion_to_response(completion=completion, model=model, response_id=response_id)
                     if store:
@@ -1509,13 +1509,27 @@ class RouterService:
     def _local_ollama_fallback(self, payload: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]] | None:
         probe = self._chat_shape_probe(payload)
         required = self._required_capabilities(probe)
-        fallback = (
-            default_model_fallback(required, self.registry)
-            or self._configured_ollama_fallback(required)
-            or self._first_ollama_fallback(required)
+        candidates = (
+            default_model_fallback(required, self.registry),
+            self._configured_ollama_fallback(required),
+            self._first_ollama_fallback(required),
         )
+        fallback = None
+        unusable: list[str] = []
+        for candidate in candidates:
+            if candidate is None:
+                continue
+            model_name, worker = candidate
+            provider = str((worker or {}).get("provider") or "ollama")
+            if not self._adapter_buildable(provider, worker):
+                unusable.append(f"{provider}/{model_name}")
+                continue
+            fallback = candidate
+            break
         if fallback is None:
             return None
+        if unusable:
+            logger.warning("Fallback candidates without a usable adapter skipped: %s", ", ".join(unusable))
 
         model_name, worker = fallback
         provider = str((worker or {}).get("provider") or "ollama")
@@ -1836,6 +1850,14 @@ class RouterService:
 
     def _adapter(self, provider: str, worker: dict[str, Any] | None):
         return adapter(provider, worker)
+
+    def _adapter_buildable(self, provider: str, worker: dict[str, Any] | None) -> bool:
+        try:
+            self._adapter(str(provider or "ollama"), worker)
+        except Exception as exc:
+            logger.warning("Fallback adapter for provider %s cannot be built: %s", provider, exc)
+            return False
+        return True
 
     def _capabilities_for_model(self, model: str) -> list[str]:
         return capabilities_for_model(model, self.registry)

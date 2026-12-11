@@ -704,6 +704,12 @@
           <strong id="routing-mode-label">Automatic routing</strong>
           <div class="muted-line" id="routing-mode-detail">Cloud and local providers may be used.</div>
           <div class="muted-line" id="routing-fallback-detail">Fallback model: loading...</div>
+          <div class="control-row" style="margin-top: 6px; gap: 8px; align-items: center;">
+            <label class="muted-line" for="fallback-model-select">Default fallback model</label>
+            <select id="fallback-model-select" class="control-input" style="max-width: 280px;"></select>
+            <button id="fallback-model-save" onclick="saveDefaultFallbackModel(event)" class="btn btn-enable">Save</button>
+            <span class="muted-line" id="fallback-model-status"></span>
+          </div>
         </div>
         <div class="control-row" style="margin-top: 0;">
           <button id="local-only-button" onclick="setLocalOnlyMode(event, true)" class="btn btn-disable">Local Only</button>
