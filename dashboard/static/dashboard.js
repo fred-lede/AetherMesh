@@ -2224,7 +2224,11 @@
         return;
       }
       const options = data.options || [];
-      select.innerHTML = options.map(option => `<option value="${option.value}">${option.label}</option>`).join('');
+      select.innerHTML = options.map(option => {
+        const disabled = option.chat_capable ? '' : ' disabled';
+        const suffix = option.chat_capable ? '' : ' — non-chat';
+        return `<option value="${option.value}" data-provider="${option.provider}"${disabled}>${option.label}${suffix}</option>`;
+      }).join('');
       const qualified = data.current_provider ? `${data.current_provider}/${data.current}` : '';
       const values = [...select.options].map(option => option.value);
       if (values.includes(qualified)) {
@@ -2242,10 +2246,11 @@
       const done = setButtonBusy(button, 'Saving...');
       if (statusEl) statusEl.textContent = '';
       try {
+        const provider = select.options[select.selectedIndex]?.dataset?.provider || '';
         const result = await mutateDashboard('/api/model-fallbacks', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: select.value }),
+          body: JSON.stringify({ model: select.value, provider }),
         });
         if (statusEl) statusEl.textContent = `Saved: ${result.model || select.value}`;
         await loadFallbackModelOptions();

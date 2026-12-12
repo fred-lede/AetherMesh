@@ -1631,13 +1631,15 @@ def model_fallback_options() -> dict[str, Any]:
     for item in entries:
         name = str(item.get("name"))
         provider = str(item.get("provider", "ollama"))
+        capabilities = [str(c) for c in (item.get("capabilities") or [])]
         options.append({
             "value": f"{provider}/{name}" if counts[name] > 1 else name,
             "model": name,
             "provider": provider,
             "label": f"{name} ({provider})",
             "local": provider.lower() == "ollama",
-            "capabilities": [str(c) for c in (item.get("capabilities") or [])],
+            "capabilities": capabilities,
+            "chat_capable": not capabilities or "chat" in capabilities,
         })
     return {
         "options": options,
@@ -1652,17 +1654,24 @@ def model_fallback_update(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     raw = str(body.get("model", "")).strip()
     if not raw:
         raise HTTPException(status_code=400, detail="Fallback model is required")
-    hint, name = ("", raw)
+    explicit_provider = str(body.get("provider", "")).strip()
+    candidates: list[tuple[str, str]] = []
+    if explicit_provider:
+        candidates.append((explicit_provider, raw))
+    candidates.append(("", raw))
     if "/" in raw and not raw.startswith(("http://", "https://")):
-        hint, name = raw.split("/", 1)
-    match: dict[str, Any] | None = None
-    for item in settings.model_registry().get("models", []):
-        if not isinstance(item, dict) or str(item.get("name", "")) != name:
-            continue
-        if hint and canonical_provider_name(str(item.get("provider", ""))) != canonical_provider_name(hint):
-            continue
-        match = item
-        break
+        candidates.append((raw.split("/", 1)[0], raw.split("/", 1)[1]))
+    hint, name, match = "", raw, None
+    for candidate_hint, candidate_name in candidates:
+        for item in settings.model_registry().get("models", []):
+            if not isinstance(item, dict) or str(item.get("name", "")) != candidate_name:
+                continue
+            if candidate_hint and canonical_provider_name(str(item.get("provider", ""))) != canonical_provider_name(candidate_hint):
+                continue
+            hint, name, match = candidate_hint, candidate_name, item
+            break
+        if match is not None:
+            break
     if match is None:
         raise HTTPException(status_code=400, detail=f"Model '{raw}' is not in config/models.yaml")
     settings.save_default_fallback_model(name, hint)

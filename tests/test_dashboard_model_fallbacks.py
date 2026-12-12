@@ -15,6 +15,7 @@ REGISTRY = {
         {"name": "iq3_xxs", "provider": "UM890-Strata", "capabilities": ["chat"]},
         {"name": "iq3_xxs", "provider": "K9-Strata", "capabilities": ["chat"]},
         {"name": "text-embedding:8b", "provider": "ollama", "capabilities": ["embeddings"]},
+        {"name": "unsloth/Qwen4-35B-A3B-MLX-4bit", "provider": "M4-Strata", "capabilities": ["chat", "vision", "tools"]},
     ]
 }
 
@@ -49,6 +50,8 @@ def test_options_list_every_registry_model_with_provider(config_dir) -> None:
     assert by_name["gemma4:e4b"]["local"] is True
     assert by_name["qwen3.8-basalt"]["local"] is False
     assert by_name["qwen3.8-basalt"]["capabilities"] == ["chat", "thinking", "tools", "vision"]
+    assert by_name["qwen3.8-basalt"]["chat_capable"] is True
+    assert by_name["text-embedding:8b"]["chat_capable"] is False
 
 
 def test_ambiguous_names_are_disambiguated_with_provider(config_dir) -> None:
@@ -73,6 +76,23 @@ def test_update_accepts_provider_slash_model(config_dir) -> None:
     assert rules["default_provider"] == "UM890-Strata"
     assert settings.default_fallback_model() == "iq3_xxs"
     assert settings.default_fallback_provider() == "UM890-Strata"
+
+
+def test_update_accepts_a_model_whose_name_contains_a_slash(config_dir) -> None:
+    result = dashboard_server.model_fallback_update({"model": "unsloth/Qwen4-35B-A3B-MLX-4bit"})
+    assert result["model"] == "unsloth/Qwen4-35B-A3B-MLX-4bit"
+    assert result["provider"] == "M4-Strata"
+    rules = _rules(config_dir)
+    assert rules["default_model"] == "unsloth/Qwen4-35B-A3B-MLX-4bit"
+    assert settings.default_fallback_model() == "unsloth/Qwen4-35B-A3B-MLX-4bit"
+
+
+def test_update_prefers_an_explicit_provider_field(config_dir) -> None:
+    result = dashboard_server.model_fallback_update({"model": "iq3_xxs", "provider": "K9-Strata"})
+    assert result["provider"] == "K9-Strata"
+    rules = _rules(config_dir)
+    assert rules["default_model"] == "iq3_xxs"
+    assert rules["default_provider"] == "K9-Strata"
 
 
 def test_update_rejects_unknown_model(config_dir) -> None:

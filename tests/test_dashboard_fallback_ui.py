@@ -19,6 +19,9 @@ def test_script_wires_the_picker_to_the_api() -> None:
     assert "async function loadFallbackModelOptions" in js
     assert "'/api/model-fallbacks/options'" in js
     assert "loadFallbackModelOptions().catch" in js
+    assert "option.chat_capable ? '' : ' disabled'" in js
+    assert 'data-provider="${option.provider}"' in js
+    assert "{ model: select.value, provider }" in js
 
 
 def test_new_handlers_share_scope_with_a_known_working_one() -> None:
