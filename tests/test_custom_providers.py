@@ -10,11 +10,6 @@ import pytest
 
 from config.settings import Settings
 
-# Remove stale routing state from previous runs before it gets loaded
-_stale_state = Settings().config_path("routing_state.yaml")
-if _stale_state.exists():
-    _stale_state.unlink()
-
 from runtime.orchestration.provider_router import (
     OpenAIAdapter, _CUSTOM_PROVIDERS, _load_custom_providers,
     adapter, reload_custom_providers,

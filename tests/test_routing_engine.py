@@ -744,3 +744,14 @@ def test_provider_enabled_state_can_be_absent(monkeypatch) -> None:
         assert name not in engine._provider_cooldown_reason
     finally:
         engine._provider_enabled.pop(name, None)
+
+
+def test_test_suite_state_files_stay_out_of_the_repository() -> None:
+    """pytest must never read or write this machine's live routing state."""
+    from pathlib import Path
+
+    from runtime.orchestration.routing_engine import routing_engine
+
+    repo_config = Path(__file__).resolve().parent.parent / "config"
+    assert routing_engine._state_path.parent != repo_config
+    assert routing_engine._audit_path.parent != repo_config
