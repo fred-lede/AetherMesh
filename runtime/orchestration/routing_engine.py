@@ -83,7 +83,7 @@ def unregister_custom_providers(names: list[str]) -> None:
         CLOUD_PROVIDER_ENDPOINTS.pop(name, None)
         for cap_scores in CAPABILITY_PROVIDER_SCORES.values():
             cap_scores.pop(name, None)
-        routing_engine.set_provider_enabled(name, False)
+        routing_engine.forget_provider(name)
 
 
 @dataclass
@@ -278,6 +278,25 @@ class ModelRoutingEngine:
                 "provider_enabled_changed",
                 actor,
                 {"provider": provider, "enabled": enabled, "previous_enabled": previous},
+            )
+
+    def forget_provider(self, provider: str, actor: str = "system") -> None:
+        # A provider that no longer exists has no routing state to keep: persisting
+        # enabled=False outlives it, and register_custom_providers only enables names
+        # missing from _provider_enabled, so the stale flag disables it on every restart.
+        with self._lock:
+            if provider not in self._provider_enabled:
+                return
+            self._provider_enabled.pop(provider, None)
+            self._provider_health.pop(provider, None)
+            self._provider_latency.pop(provider, None)
+            self._provider_cooldown_until.pop(provider, None)
+            self._provider_cooldown_reason.pop(provider, None)
+            self._save_state_locked()
+            self._append_audit_locked(
+                "provider_state_forgotten",
+                actor,
+                {"provider": provider},
             )
 
     def set_local_only_mode(self, enabled: bool, actor: str = "system") -> None:

@@ -246,7 +246,7 @@ class TestRegisterCustomProviders:
         assert "testai" not in CLOUD_PROVIDER_ENDPOINTS
         for cap_scores in CAPABILITY_PROVIDER_SCORES.values():
             assert "testai" not in cap_scores
-        assert routing_engine._provider_enabled.get("testai") is False
+        assert routing_engine._provider_enabled.get("testai") is None
 
     def test_unregister_does_not_remove_builtin(self):
         register_custom_providers(["openai"], {"openai": "https://custom.openai.com/v1"})

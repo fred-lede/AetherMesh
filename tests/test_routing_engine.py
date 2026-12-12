@@ -704,3 +704,43 @@ def test_fallback_status_without_a_known_endpoint_is_empty(monkeypatch) -> None:
     status = engine._fallback_status()
 
     assert status["resolved_base_url"] == ""
+
+
+def test_re_registered_custom_provider_is_enabled_again(monkeypatch) -> None:
+    """A provider removed from custom_providers.json must not stay disabled once re-added."""
+    from runtime.orchestration import routing_engine as routing_engine_module
+
+    engine = routing_engine_module.routing_engine
+    monkeypatch.setattr(engine, "_save_state_locked", lambda: None)
+    name = "temp-reregister-provider"
+    try:
+        routing_engine_module.register_custom_providers([name], {name: "http://127.0.0.1:47832/v1"})
+        assert engine._provider_enabled[name] is True
+
+        routing_engine_module.unregister_custom_providers([name])
+        assert name not in engine._provider_enabled
+
+        routing_engine_module.register_custom_providers([name], {name: "http://127.0.0.1:47832/v1"})
+        assert engine._provider_enabled[name] is True
+    finally:
+        routing_engine_module.unregister_custom_providers([name])
+        engine._provider_enabled.pop(name, None)
+
+
+def test_provider_enabled_state_can_be_absent(monkeypatch) -> None:
+    """Unregistering clears the flag instead of persisting a false that survives restarts."""
+    from runtime.orchestration import routing_engine as routing_engine_module
+
+    engine = routing_engine_module.routing_engine
+    monkeypatch.setattr(engine, "_save_state_locked", lambda: None)
+    name = "temp-forget-provider"
+    try:
+        routing_engine_module.register_custom_providers([name], {name: "http://127.0.0.1:47832/v1"})
+        engine._provider_cooldown_until[name] = time.time() + 60
+        engine._provider_cooldown_reason[name] = "provider_unreachable"
+        routing_engine_module.unregister_custom_providers([name])
+        assert name not in engine._provider_enabled
+        assert name not in engine._provider_cooldown_until
+        assert name not in engine._provider_cooldown_reason
+    finally:
+        engine._provider_enabled.pop(name, None)
