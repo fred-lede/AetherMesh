@@ -24,6 +24,14 @@ def test_script_wires_the_picker_to_the_api() -> None:
     assert "{ model: select.value, provider }" in js
 
 
+def test_status_line_shows_provider_not_the_ollama_worker() -> None:
+    js = SCRIPT.read_text(encoding="utf-8")
+    assert "` via ${fallback.resolved_provider}`" in js
+    assert "` @ ${fallback.resolved_base_url}`" in js
+    assert "Default fallback: " in js
+    assert "fallback.worker?.base_url" not in js
+
+
 def test_new_handlers_share_scope_with_a_known_working_one() -> None:
     js = SCRIPT.read_text(encoding="utf-8")
     known = next(line for line in js.splitlines() if "async function setLocalOnlyMode" in line)

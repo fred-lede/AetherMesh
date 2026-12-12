@@ -566,9 +566,12 @@
           : 'Local and cloud providers may be used according to routing rules.';
         const fallback = rs.fallback || {};
         const fallbackModel = fallback.resolved_model || fallback.ollama_default_model || 'auto';
-        const fallbackWorker = fallback.worker?.base_url ? ` @ ${fallback.worker.base_url}` : '';
+        const fallbackProvider = fallback.resolved_provider ? ` via ${fallback.resolved_provider}` : '';
+        const fallbackEndpoint = fallback.resolved_base_url ? ` @ ${fallback.resolved_base_url}` : '';
         const fallbackSource = fallback.source === 'configured' ? 'configured' : 'auto';
-        routingFallbackDetail.textContent = `Cloud fallback: ${fallbackModel}${fallbackWorker} (${fallbackSource})`;
+        const fallbackResort = fallback.ollama_default_model && fallback.ollama_default_model !== fallbackModel
+          ? ` · last resort ${fallback.ollama_default_model}` : '';
+        routingFallbackDetail.textContent = `Default fallback: ${fallbackModel}${fallbackProvider}${fallbackEndpoint} (${fallbackSource})${fallbackResort}`;
         localOnlyButton.disabled = localOnly;
         enableAllProvidersButton.disabled = !localOnly;
         routingProviders.innerHTML = Object.entries(routingProvs).map(([name, p]) => {

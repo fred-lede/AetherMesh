@@ -730,22 +730,37 @@ class ModelRoutingEngine:
 
         worker = None
         resolved_model = ""
+        provider = ""
+        base_url = ""
         if resolved:
             resolved_model = str(resolved.get("name", ""))
-            if configured_base_url:
-                worker = {"base_url": configured_base_url}
+            provider = str(resolved.get("provider", ""))
+            worker = self._worker_for_model(resolved_model, resolved_model, registry_models)
+            if provider.lower() == "ollama":
+                if configured_base_url:
+                    worker = {"base_url": configured_base_url}
+                base_url = configured_base_url or str((worker or {}).get("base_url", ""))
             else:
-                worker = self._worker_for_model(resolved_model, resolved_model, registry_models)
+                base_url = self._custom_provider_base_url(provider) or str((worker or {}).get("base_url", ""))
 
         return {
             "default_model": configured_model,
-            "ollama_default_model": configured_model,
+            "ollama_default_model": settings.ollama_fallback_model(),
             "ollama_base_url": configured_base_url,
             "resolved_model": resolved_model,
-            "resolved_provider": str((resolved or {}).get("provider", "")),
+            "resolved_provider": provider,
+            "resolved_base_url": base_url,
             "source": source if configured_model else "auto",
             "worker": worker,
         }
+
+    @staticmethod
+    def _custom_provider_base_url(provider: str) -> str:
+        wanted = canonical_provider(str(provider or ""))
+        for name, entry in (settings.load_custom_providers() or {}).items():
+            if canonical_provider(str(name)) == wanted and isinstance(entry, dict):
+                return str(entry.get("base_url", "") or "")
+        return ""
 
     def _model_alias_status(self) -> list[dict[str, Any]]:
         prefix = settings.model_alias_prefix()
