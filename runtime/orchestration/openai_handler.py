@@ -1126,7 +1126,8 @@ class RouterService:
             status_code=status_code,
             detail={
                 "code": code,
-                "type": FAILURE_TYPE.get(code, "server_error"),
+                "type": FAILURE_TYPE.get(code)
+                or ("invalid_request_error" if 400 <= status_code < 500 else "server_error"),
                 "message": message,
                 "details": details or {},
             },
