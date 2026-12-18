@@ -129,3 +129,12 @@ def test_openai_router_error_handler_keeps_details() -> None:
     assert body["error"]["type"] == "not_found_error"
     assert body["error"]["details"]["model"] == "m"
     assert body["error"]["details"]["alternatives"] == [{"model": "other"}]
+
+
+def test_alternatives_resolve_a_provider_prefixed_name() -> None:
+    from runtime.errors.candidates import alternatives_for
+
+    plain = alternatives_for("gemma4:e4b")
+    prefixed = alternatives_for("ollama/gemma4:e4b")
+    assert plain
+    assert prefixed == plain

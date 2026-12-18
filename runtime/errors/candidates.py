@@ -31,6 +31,16 @@ def _binding_candidates(
     return out
 
 
+def _lookup(entries: list[dict[str, Any]], model: str) -> dict[str, Any] | None:
+    for candidate in (model, model.rsplit("/", 1)[-1]):
+        if not candidate:
+            continue
+        target = next((entry for entry in entries if entry.get("name") == candidate), None)
+        if target is not None:
+            return target
+    return None
+
+
 def alternatives_for(
     model: str,
     *,
@@ -38,7 +48,7 @@ def alternatives_for(
     cooldown_lookup: Callable[[str], float | None] | None = None,
 ) -> list[dict[str, Any]]:
     entries = get_models()
-    target = next((entry for entry in entries if entry.get("name") == model), None)
+    target = _lookup(entries, model)
     if target is None:
         return []
     out = _binding_candidates(target, target.get("worker_bindings"), exclude_worker, cooldown_lookup)
