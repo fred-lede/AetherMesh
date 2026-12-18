@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
 
+from runtime.errors.failure_report import FAILURE_TYPE
 from config.settings import settings
 
 if settings.debug_responses:
@@ -176,7 +177,7 @@ def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse
 
     error_payload: dict[str, Any] = {
         "message": message,
-        "type": str(extra.pop("type", "") or _error_type_for_status(status_code)),
+        "type": str(extra.pop("type", "") or FAILURE_TYPE.get(code) or _error_type_for_status(status_code)),
         "code": code,
     }
     error_payload.update(extra)
