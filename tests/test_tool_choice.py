@@ -95,3 +95,34 @@ class TestPayloadNormalization:
         payload = {"model": "x", "tool_choice": "auto"}
         out = self.service._normalize_payload_for_provider(payload, "agnes")
         assert "tool_choice" not in out
+
+
+class TestNormalizePayloadOmitsAbsentTools:
+    """Strict upstreams reject an explicit null tools field."""
+
+    def setup_method(self) -> None:
+        self.service = RouterService()
+
+    def test_absent_tools_stays_absent_for_custom_provider(self) -> None:
+        out = self.service._normalize_payload_for_provider(
+            {"model": "m", "messages": [{"role": "user", "content": "hi"}]}, "AMD"
+        )
+        assert "tools" not in out
+
+    def test_absent_tools_stays_absent_for_openai(self) -> None:
+        out = self.service._normalize_payload_for_provider(
+            {"model": "m", "messages": [{"role": "user", "content": "hi"}]}, "openai"
+        )
+        assert "tools" not in out
+
+    def test_empty_tools_list_stays_a_list(self) -> None:
+        out = self.service._normalize_payload_for_provider(
+            {"model": "m", "messages": [], "tools": []}, "AMD"
+        )
+        assert out["tools"] == []
+
+    def test_real_tools_survive(self) -> None:
+        out = self.service._normalize_payload_for_provider(
+            {"model": "m", "messages": [], "tools": TOOLS}, "AMD"
+        )
+        assert [t["function"]["name"] for t in out["tools"]] == ["get_weather", "get_time"]

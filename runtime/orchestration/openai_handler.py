@@ -2053,7 +2053,12 @@ class RouterService:
         if "tools" in normalized:
             normalized["tools"] = self._ensure_openai_tools(normalized["tools"])
         if provider == "openai" or is_custom_provider(provider):
-            normalized["tools"] = self._filter_openai_tools(normalized.get("tools"))
+            filtered_tools = self._filter_openai_tools(normalized.get("tools"))
+            if isinstance(filtered_tools, list):
+                normalized["tools"] = filtered_tools
+            else:
+                # Strict upstreams reject an explicit null tools field.
+                normalized.pop("tools", None)
         if "tool_choice" in normalized:
             normalized["tool_choice"] = self._normalize_tool_choice(
                 normalized.get("tool_choice"), normalized.get("tools")
