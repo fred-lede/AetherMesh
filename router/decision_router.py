@@ -8,6 +8,7 @@ from fastapi import APIRouter, Body, HTTPException
 
 from config.settings import settings
 from providers.base import ProviderError
+from runtime.errors.failure_report import provider_failure_http_error
 from runtime.orchestration import model_registry_store, provider_router
 
 logger = logging.getLogger("router.decision")
@@ -37,7 +38,7 @@ async def systemone(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
         return await asyncio.to_thread(adapter.systemone, forward)
     except ProviderError as exc:
         code = exc.status_code if 400 <= (exc.status_code or 0) < 500 else 502
-        raise HTTPException(status_code=code, detail=str(exc))
+        raise provider_failure_http_error(exc, status_code=code, model=model)
     except Exception as exc:
         logger.exception("decision systemone failed: %s", exc)
-        raise HTTPException(status_code=502, detail=str(exc))
+        raise provider_failure_http_error(exc, status_code=502, model=model)

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Form, HTTPException, Response, UploadFile
 from config.settings import settings
 from runtime.orchestration import model_registry_store, provider_router
 from runtime.orchestration.provider_router import adapter as get_adapter
+from runtime.errors.failure_report import provider_failure_http_error
 
 logger = logging.getLogger("router.image_gen")
 router = APIRouter(tags=["image_gen"])
@@ -68,7 +69,7 @@ async def create_image(payload: dict[str, Any], response: Response) -> dict[str,
             result = await asyncio.to_thread(adapter.images, provider_payload)
         except Exception as exc:
             logger.exception("Cloud image generation failed: %s", exc)
-            raise HTTPException(status_code=502, detail=str(exc))
+            raise provider_failure_http_error(exc, status_code=502, model=model) from exc
         if isinstance(result, dict):
             return {"created": result.get("created", int(time.time())), "data": result.get("data") or []}
         return {"created": int(time.time()), "data": []}
@@ -78,7 +79,7 @@ async def create_image(payload: dict[str, Any], response: Response) -> dict[str,
         images = await asyncio.to_thread(_generate, adapter, model, prompt, n)
     except Exception as exc:
         logger.exception("Image generation failed: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise provider_failure_http_error(exc, status_code=500, model=model) from exc
 
     return {
         "created": int(time.time()),
@@ -110,7 +111,7 @@ async def create_image_edit(
         images = await asyncio.to_thread(_generate, adapter, resolved_model, prompt, n)
     except Exception as exc:
         logger.exception("Image generation failed: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise provider_failure_http_error(exc, status_code=500, model=model) from exc
 
     return {
         "created": int(time.time()),

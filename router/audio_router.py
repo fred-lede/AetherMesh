@@ -19,6 +19,7 @@ from providers.tts_base import TTSProviderError
 from runtime.orchestration.provider_router import adapter as get_adapter
 from runtime.security.auth.api_key import validate_api_key
 from runtime.security.database import SessionLocal
+from runtime.errors.failure_report import provider_failure_http_error
 
 logger = logging.getLogger("router.audio")
 router = APIRouter(tags=["audio"])
@@ -273,9 +274,9 @@ async def create_speech(payload: dict[str, Any]) -> Response:
             "speed": speed,
         })
     except TTSProviderError as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e))
+        raise provider_failure_http_error(e, status_code=e.status_code, model=str(payload.get("model", "")))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"TTS error: {e}")
+        raise provider_failure_http_error(e, status_code=500) from e
 
     if fmt != "wav":
         audio_bytes = _convert_format(audio_bytes, fmt)
@@ -324,7 +325,7 @@ async def register_voice(
             content_type=file.content_type or "audio/wav",
         )
     except TTSProviderError as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+        raise provider_failure_http_error(e, status_code=e.status_code) from e
 
 
 @router.delete("/v1/voices/{voice_id}", status_code=204)
@@ -342,7 +343,7 @@ async def update_voice(voice_id: str, body: dict[str, Any]) -> dict[str, Any]:
     try:
         return adapter.update_voice(voice_id, name=body.get("name"), language=body.get("language"))
     except TTSProviderError as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+        raise provider_failure_http_error(e, status_code=e.status_code) from e
 
 
 @router.get("/v1/voices/{voice_id}/preview")
@@ -351,7 +352,7 @@ async def preview_voice(voice_id: str) -> FileResponse:
     try:
         ref_path = adapter.voice_ref_path(voice_id)
     except TTSProviderError as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+        raise provider_failure_http_error(e, status_code=e.status_code) from e
     if not ref_path.exists():
         raise HTTPException(status_code=404, detail="Reference audio not found")
     return FileResponse(str(ref_path), media_type="audio/wav")
@@ -390,7 +391,7 @@ async def create_transcription(
             response_format=response_format,
         )
     except ASRProviderError as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e))
+        raise provider_failure_http_error(e, status_code=e.status_code, model=model)
 
 
 @router.post("/v1/audio/translations")
@@ -414,7 +415,7 @@ async def create_translation(
             response_format=response_format,
         )
     except ASRProviderError as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e))
+        raise provider_failure_http_error(e, status_code=e.status_code, model=model)
 
 
 def _resolve_voice_id(voice: str) -> str:
@@ -459,7 +460,7 @@ async def audio_chat(
             temperature=temperature,
         )
     except ASRProviderError as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e))
+        raise provider_failure_http_error(e, status_code=e.status_code, model=model)
 
     transcript = transcript_result.get("text", "")
     if not transcript:
@@ -492,7 +493,7 @@ async def audio_chat(
     try:
         result = service.handle_chat(payload)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"LLM error: {e}")
+        raise provider_failure_http_error(e, status_code=500) from e
 
     response_text = ""
     if isinstance(result, dict):
@@ -519,7 +520,7 @@ async def audio_chat(
                 "speed": 1.0,
             })
         except TTSProviderError as e:
-            raise HTTPException(status_code=e.status_code, detail=str(e))
+            raise provider_failure_http_error(e, status_code=e.status_code)
         if response_format in ("mp3", "opus", "flac"):
             audio_bytes = _convert_format(audio_bytes, response_format)
 

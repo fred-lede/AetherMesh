@@ -332,7 +332,13 @@ class RouterService:
                 success=False,
                 error=str(exc)[:200],
             )
-            raise self._provider_http_error(exc, code=error_code) from exc
+            raise self._provider_http_error(
+                exc,
+                code=error_code,
+                model=str(effective_payload.get("model", "")),
+                provider=str(provider),
+                worker=str((worker or {}).get("worker_id") or (worker or {}).get("id") or ""),
+            ) from exc
         except requests.Timeout as exc:
             error = True
             error_code = "provider_timeout"
@@ -730,7 +736,10 @@ class RouterService:
                 success=False,
                 error=str(exc)[:200],
             )
-            raise self._provider_http_error(exc, code=error_code) from exc
+            raise self._provider_http_error(
+                exc, code=error_code, model=str(model), provider=str(provider),
+                worker=str((worker or {}).get("worker_id") or ""),
+            ) from exc
         except requests.Timeout as exc:
             error = True
             error_code = "provider_timeout"
@@ -1046,7 +1055,10 @@ class RouterService:
         except ProviderError as exc:
             error = True
             error_code = getattr(exc, "code", "") or self._classify_error_text(str(exc))
-            raise self._provider_http_error(exc, code=error_code) from exc
+            raise self._provider_http_error(
+                exc, code=error_code, model=str(payload.get("model", "")), provider=str(provider),
+                worker=str((worker or {}).get("worker_id") or ""),
+            ) from exc
         except requests.Timeout as exc:
             error = True
             error_code = "provider_timeout"
@@ -1079,7 +1091,10 @@ class RouterService:
         except ProviderError as exc:
             error = True
             error_code = getattr(exc, "code", "") or self._classify_error_text(str(exc))
-            raise self._provider_http_error(exc, code=error_code) from exc
+            raise self._provider_http_error(
+                exc, code=error_code, model=str(payload.get("model", "")), provider=str(provider),
+                worker=str((worker or {}).get("worker_id") or ""),
+            ) from exc
         except requests.Timeout as exc:
             error = True
             error_code = "provider_timeout"
@@ -1117,10 +1132,22 @@ class RouterService:
             },
         )
 
-    def _provider_http_error(self, exc: ProviderError, *, code: str) -> HTTPException:
+    def _provider_http_error(
+        self,
+        exc: ProviderError,
+        *,
+        code: str,
+        model: str = "",
+        provider: str = "",
+        worker: str = "",
+    ) -> HTTPException:
         status_code = int(getattr(exc, "status_code", None) or 502)
         retry_after = getattr(exc, "retry_after", None)
-        detail: dict[str, Any] = {"code": code, "message": str(exc)}
+        detail: dict[str, Any] = {
+            "code": code,
+            "message": str(exc),
+            "details": {"model": model, "provider": provider, "worker": worker},
+        }
         headers = None
         if retry_after:
             detail["retry_after"] = retry_after

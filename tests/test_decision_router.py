@@ -48,7 +48,9 @@ def test_upstream_error_is_preserved():
          patch("router.decision_router.provider_router.adapter", return_value=adapter):
         resp = _client().post("/v1/systemone", json={"model": "m", "state": "s", "questions": {}})
     assert resp.status_code == 502
-    assert "questions must contain" in resp.json()["detail"]
+    detail = resp.json()["detail"]
+    assert "questions must contain" in detail["message"]
+    assert detail["details"]["model"] == "m"
 
 
 def test_no_worker_returns_400():
@@ -82,4 +84,6 @@ def test_upstream_400_status_is_preserved():
          patch("router.decision_router.provider_router.adapter", return_value=adapter):
         resp = _client().post("/v1/systemone", json={"model": "m", "state": "s", "questions": {}})
     assert resp.status_code == 400
-    assert "questions must contain" in resp.json()["detail"]
+    detail = resp.json()["detail"]
+    assert "questions must contain" in detail["message"]
+    assert detail["details"]["model"] == "m"

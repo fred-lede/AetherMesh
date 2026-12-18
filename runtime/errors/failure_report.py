@@ -100,3 +100,19 @@ def failure_from_exception(exc: BaseException) -> dict[str, Any]:
     else:
         code = "unclassified_error"
     return build_failure(code, message=str(exc), raw=str(exc) if code == "unclassified_error" else None)
+
+
+def provider_failure_http_error(
+    exc: BaseException,
+    *,
+    status_code: int | None = None,
+    model: str | None = None,
+    provider: str | None = None,
+    worker: str | None = None,
+) -> HTTPException:
+    failure = failure_from_exception(exc)
+    details = failure.setdefault("details", {})
+    for key, value in (("model", model), ("provider", provider), ("worker", worker)):
+        if value is not None:
+            details[key] = value
+    return HTTPException(status_code=status_code or FAILURE_STATUS[failure["code"]], detail=failure)
