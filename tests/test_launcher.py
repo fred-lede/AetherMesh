@@ -246,3 +246,15 @@ class TestSupervisorSentryStaleness:
         sup = LauncherSupervisor(pid_file=str(pid_file))
         with patch.object(LauncherSupervisor, "_port_alive", staticmethod(lambda port: True)):
             assert sup._launcher_alive() is False
+
+
+def test_services_json_can_disable_a_launcher_service(tmp_path, monkeypatch):
+    from runtime.launcher import launcher as launcher_mod
+
+    cfg = tmp_path / "services.json"
+    cfg.write_text(json.dumps({"rerank": {"enabled": False}}), encoding="utf-8")
+    monkeypatch.setattr(launcher_mod.Launcher, "_services_config_path", staticmethod(lambda: cfg))
+
+    app = launcher_mod.Launcher(log_dir=str(tmp_path))
+    assert app.desired_enabled("rerank") is False
+    assert app.desired_enabled("openai_router") is True
