@@ -18,6 +18,7 @@ logger = logging.getLogger("openai_handler")
 from metrics.request_metrics import RequestRecord, request_metrics
 from providers.base import ProviderError
 from providers.http_client import get_session
+from runtime.errors.failure_report import FAILURE_TYPE
 from runtime.orchestration.capabilities import required_openai_capabilities
 from runtime.orchestration.provider_router import (
     _cloud_pool,
@@ -1462,8 +1463,23 @@ class RouterService:
                 error_code=error_code,
             )
 
-    def _as_http_error(self, *, status_code: int, code: str, message: str) -> HTTPException:
-        return HTTPException(status_code=status_code, detail={"code": code, "message": message})
+    def _as_http_error(
+        self,
+        *,
+        status_code: int,
+        code: str,
+        message: str,
+        details: dict[str, Any] | None = None,
+    ) -> HTTPException:
+        return HTTPException(
+            status_code=status_code,
+            detail={
+                "code": code,
+                "type": FAILURE_TYPE.get(code, "server_error"),
+                "message": message,
+                "details": details or {},
+            },
+        )
 
     def _provider_http_error(self, exc: ProviderError, *, code: str) -> HTTPException:
         status_code = int(getattr(exc, "status_code", None) or 502)

@@ -155,6 +155,10 @@ def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse
 
     if isinstance(detail, dict):
         error_payload = {"type": error_type, "message": detail.get("message", "Request failed.")}
+        if detail.get("code"):
+            error_payload["code"] = detail["code"]
+        if isinstance(detail.get("details"), dict):
+            error_payload["details"] = detail["details"]
     elif isinstance(detail, str):
         error_payload = {"type": error_type, "message": detail}
     else:
