@@ -420,51 +420,6 @@ def fallback_config() -> dict[str, Any]:
     return block if isinstance(block, dict) else {}
 
 
-def default_model_fallback(
-    required_capabilities: list[str] | set[str],
-    registry: dict[str, Any],
-) -> tuple[str, dict[str, Any]] | None:
-    block = fallback_config()
-    configured = str(block.get("default_model", "") or "")
-    if not configured:
-        return None
-    hint = str(block.get("default_provider", "") or "")
-    lookup = f"{hint}/{configured}" if hint and "/" not in configured else configured
-    model = find_registry_model(lookup, registry)
-    if model is None:
-        return None
-    provider = canonical_provider_name(str(model.get("provider", "ollama")))
-    required = set(required_capabilities or ["chat"])
-    if not required.issubset(set(model.get("capabilities", []))):
-        return None
-    name = str(model.get("name", ""))
-    if provider == "ollama":
-        return ollama_model_for_fallback(name, required, registry)
-    return name, {"provider": provider}
-
-
-def local_ollama_fallback(
-    required_capabilities: list[str] | set[str],
-    registry: dict[str, Any],
-) -> tuple[str, dict[str, Any]] | None:
-    required = set(required_capabilities or ["chat"])
-    default = default_model_fallback(required, registry)
-    if default is not None:
-        return default
-    for model in registry.get("models", []):
-        if str(model.get("provider", "ollama")).lower() != "ollama":
-            continue
-        if not model.get("worker_bindings"):
-            continue
-        capabilities = set(model.get("capabilities", []))
-        if required.issubset(capabilities):
-            for binding in model.get("worker_bindings", []):
-                base_url = settings.worker_base_url(binding)
-                if base_url:
-                    return str(model.get("name")), {"base_url": base_url}
-    return None
-
-
 def ollama_model_for_fallback(
     model_name: str,
     required: set[str],

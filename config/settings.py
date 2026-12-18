@@ -553,6 +553,17 @@ class Settings:
         tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(path)
 
+    def save_fallback_model(self, name: str, provider: str = "") -> None:
+        data = self.load_yaml("routing_rules.yaml")
+        fallback = data.get("fallback") if isinstance(data.get("fallback"), dict) else {}
+        fallback["default_model"] = name
+        fallback["default_provider"] = provider
+        data["fallback"] = fallback
+        path = self.config_path("routing_rules.yaml")
+        tmp = path.with_suffix(".yaml.tmp")
+        tmp.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        tmp.replace(path)
+
     def sandbox_manager(self) -> Any:
         from runtime.security.sandbox.manager import SandboxManager
         from runtime.security.sandbox.profile import SandboxProfile, builtin_profiles

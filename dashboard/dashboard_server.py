@@ -1598,12 +1598,12 @@ def model_fallback_update(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
             break
     if match is None:
         raise HTTPException(status_code=400, detail=f"Model '{raw}' is not in config/models.yaml")
-    settings.save_default_fallback_model(name, hint)
+    settings.save_fallback_model(name, hint)
     return {
         "ok": True,
         "model": name,
         "provider": str(match.get("provider", hint)),
-        "ollama_default_model": settings.ollama_fallback_model(),
+        "ollama_default_model": str(fallback_config().get("default_model", "")),
     }
 
 
