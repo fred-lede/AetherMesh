@@ -165,6 +165,10 @@ def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse
             extra["retry_after"] = detail["retry_after"]
         if "param" in detail:
             extra["param"] = detail["param"]
+        if isinstance(detail.get("details"), dict):
+            extra["details"] = detail["details"]
+        if detail.get("type"):
+            extra["type"] = str(detail["type"])
     elif isinstance(detail, str):
         message = detail
     elif detail is not None:
@@ -172,7 +176,7 @@ def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse
 
     error_payload: dict[str, Any] = {
         "message": message,
-        "type": _error_type_for_status(status_code),
+        "type": str(extra.pop("type", "") or _error_type_for_status(status_code)),
         "code": code,
     }
     error_payload.update(extra)

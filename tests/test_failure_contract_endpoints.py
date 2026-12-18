@@ -107,3 +107,25 @@ def test_embeddings_failure_carries_the_failure_contract(monkeypatch: pytest.Mon
     with pytest.raises(HTTPException) as excinfo:
         service.handle_embeddings({"model": "qwen3.5:9b", "input": "hi"})
     _detail(excinfo)
+
+def test_openai_router_error_handler_keeps_details() -> None:
+    import json
+
+    from starlette.requests import Request
+
+    from router.openai_router import http_exception_handler
+
+    request = Request({"type": "http", "method": "POST", "path": "/v1/chat/completions", "headers": []})
+    exc = HTTPException(
+        status_code=404,
+        detail={
+            "code": "model_delisted",
+            "message": "gone",
+            "type": "not_found_error",
+            "details": {"model": "m", "alternatives": [{"model": "other"}]},
+        },
+    )
+    body = json.loads(http_exception_handler(request, exc).body)
+    assert body["error"]["type"] == "not_found_error"
+    assert body["error"]["details"]["model"] == "m"
+    assert body["error"]["details"]["alternatives"] == [{"model": "other"}]
