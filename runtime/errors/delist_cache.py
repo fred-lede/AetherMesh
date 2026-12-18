@@ -31,3 +31,14 @@ class DelistCache:
 
 def should_remember_delist(*, model_in_tags: bool, upstream_status: int) -> bool:
     return not model_in_tags and upstream_status in _DELIST_STATUSES
+
+_cache: DelistCache | None = None
+
+
+def delist_cache() -> DelistCache:
+    global _cache
+    if _cache is None:
+        from config.settings import settings
+
+        _cache = DelistCache(settings.redis_url)
+    return _cache
