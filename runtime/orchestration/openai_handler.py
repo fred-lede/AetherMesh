@@ -1722,6 +1722,18 @@ class RouterService:
                 payload["model"] = original_model
         required = self._required_capabilities(payload)
         registry_model = self._find_registry_model(original_model)
+        if (
+            registry_model is None
+            and hint_provider is None
+            and not str(payload.get("provider") or "").strip()
+        ):
+            # An unlisted model would otherwise be dispatched to the default provider,
+            # which then stalls trying to load a model that does not exist there.
+            raise self._as_http_error(
+                status_code=404,
+                code="model_not_found",
+                message=f"The model `{original_model}` does not exist or you do not have access to it.",
+            )
         if registry_model is not None and not self._model_supports_required(registry_model, required):
             fallback = (
                 default_model_fallback(required, self.registry)

@@ -148,7 +148,10 @@ def test_fallback_chain_substitution_is_recorded(monkeypatch: MonkeyPatch) -> No
     monkeypatch.setattr(openai_handler, "get_session", lambda: session)
     monkeypatch.setattr(service, "_ensure_registry", lambda: None)
     monkeypatch.setattr(service, "_required_capabilities", lambda payload: set())
-    monkeypatch.setattr(service, "_find_registry_model", lambda model: None)
+    monkeypatch.setattr(
+        service, "_find_registry_model",
+        lambda model: {"name": model, "capabilities": ["chat"], "provider": "ollama"} if model == "gemma4:31b" else None,
+    )
 
     payload = {"model": "gemma4:31b", "messages": [{"role": "user", "content": "hi"}]}
     provider, worker = service._resolve_provider_and_worker(payload, allow_queue=False)
@@ -169,7 +172,10 @@ def test_warm_pool_reordering_is_recorded_as_warm_priority(monkeypatch: MonkeyPa
     monkeypatch.setattr(openai_handler, "get_session", lambda: session)
     monkeypatch.setattr(service, "_ensure_registry", lambda: None)
     monkeypatch.setattr(service, "_required_capabilities", lambda payload: set())
-    monkeypatch.setattr(service, "_find_registry_model", lambda model: None)
+    monkeypatch.setattr(
+        service, "_find_registry_model",
+        lambda model: {"name": model, "capabilities": ["chat"], "provider": "ollama"} if model == "gemma4:31b" else None,
+    )
     monkeypatch.setattr(service, "_prioritize_warm_models", lambda models: ["gemma4:e4b"] + [m for m in models if m != "gemma4:e4b"])
 
     payload = {"model": "gemma4:31b", "messages": [{"role": "user", "content": "hi"}]}
