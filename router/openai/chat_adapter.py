@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import Body, HTTPException, Request
@@ -26,14 +27,18 @@ def create_chat_completions_route(service: Any):
         api_key_id = getattr(request.state, "api_key_id", None)
         requested_model = payload.get("model")
         if payload.get("stream"):
-            result = service.handle_streaming_chat(payload, user_id=user_id, api_key_id=api_key_id)
+            result = await asyncio.to_thread(
+                service.handle_streaming_chat, payload, user_id=user_id, api_key_id=api_key_id
+            )
             response = await async_stream_response(result.iterator, request, adapter=result.adapter)
             header_value = _fallback_header_value(requested_model, payload.get("model"))
             if header_value:
                 response.headers[MODEL_FALLBACK_HEADER] = header_value
             return response
         try:
-            result = service.handle_chat(payload, user_id=user_id, api_key_id=api_key_id)
+            result = await asyncio.to_thread(
+                service.handle_chat, payload, user_id=user_id, api_key_id=api_key_id
+            )
         except StructuredOutputError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         header_value = _fallback_header_value(requested_model, payload.get("model"))
