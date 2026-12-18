@@ -241,23 +241,7 @@ def create_messages_routes(app, anthropic_service: AnthropicRouter):
                     ))
                     routing_engine.set_provider_latency(provider, latency_ms)
                     routing_engine.set_provider_failure(provider, code=str(getattr(exc, "code", "") or ""), message=str(exc))
-                    fallback = anthropic_service._local_ollama_fallback(required_caps) if provider != "ollama" else None
-                    if fallback is None:
-                        raise
-                    fallback_model, fallback_worker = fallback
-                    fallback_payload = dict(openai_payload)
-                    fallback_payload["model"] = fallback_model
-                    provider = str((fallback_worker or {}).get("provider") or "ollama")
-                    worker = fallback_worker
-                    adapter = anthropic_service._adapter(provider, worker)
-                    iterator = iter(adapter.stream(fallback_payload))
-                    try:
-                        first_item = next(iterator)
-                    except StopIteration:
-                        first_item = "[DONE]"
-                    except ProviderError as fallback_exc:
-                        logger.error("Local streaming fallback failed for model=%s: %s", fallback_model, fallback_exc)
-                        raise fallback_exc
+                    raise
 
                 def stream_with_first() -> Iterable[dict[str, Any] | str]:
                     yield first_item
@@ -340,56 +324,13 @@ def create_messages_routes(app, anthropic_service: AnthropicRouter):
             ))
             routing_engine.set_provider_latency(provider, latency_ms)
             routing_engine.set_provider_failure(provider, code=error_code, message=str(exc))
-            fallback = anthropic_service._local_ollama_fallback(required_caps) if provider != "ollama" else None
-            if fallback is not None and (status_code in {404, 429, 502, 503, 504} or error_code == "model_not_found"):
-                fallback_model, fallback_worker = fallback
-                fallback_payload = dict(openai_payload)
-                fallback_payload["model"] = fallback_model
-                fallback_provider = str((fallback_worker or {}).get("provider") or "ollama")
-                logger.warning(
-                    "Falling back %s/%s to default model=%s after provider error: %s",
-                    provider, model, fallback_model, exc,
-                )
-                try:
-                    fallback_adapter = anthropic_service._adapter(fallback_provider, fallback_worker)
-                    response = fallback_adapter.chat(fallback_payload)
-                    fallback_latency_ms = (time.time() - start_time) * 1000
-                    usage = response.get("usage") or {}
-                    request_metrics.record_request(RequestRecord(
-                        request_id=request_id, model=model, provider=fallback_provider,
-                        endpoint="/v1/messages", streaming=False, latency_ms=fallback_latency_ms,
-                        input_tokens=usage.get("prompt_tokens", 0),
-                        output_tokens=usage.get("completion_tokens", 0),
-                    ))
-                    routing_engine.set_provider_latency(fallback_provider, fallback_latency_ms)
-                    routing_engine.set_provider_health(fallback_provider, True)
-                    _record_token_usage(
-                        user_id=getattr(request.state, "user_id", None),
-                        api_key_id=getattr(request.state, "api_key_id", None),
-                        input_tokens=usage.get("prompt_tokens", 0),
-                        output_tokens=usage.get("completion_tokens", 0),
-                        provider=fallback_provider, model=model,
-                    )
-                    memory_manager.episodic.record(
-                        session_id=request_id,
-                        model=model,
-                        provider=fallback_provider,
-                        duration_ms=fallback_latency_ms,
-                        success=True,
-                        token_count=dict(usage) if usage else None,
-                    )
-                    result = anthropic_service._to_anthropic_response(response, model, allowed_tool_names=allowed_tool_names)
-                    return ASCIISafeJSONResponse(
-                        content=result,
-                        media_type="application/json; charset=utf-8",
-                        headers={"X-Request-Id": request_id, "X-AIIH-Fallback": f"{provider}->{fallback_provider}"},
-                    )
-                except ProviderError as fallback_exc:
-                    logger.error("Local fallback failed for model=%s: %s", fallback_model, fallback_exc)
             headers = {"Retry-After": str(retry_after)} if retry_after else None
+            detail = {"type": error_type, "message": str(exc)}
+            if error_code:
+                detail["code"] = error_code
             raise HTTPException(
                 status_code=status_code,
-                detail={"type": error_type, "message": str(exc)},
+                detail=detail,
                 headers=headers,
             )
         except Exception as exc:

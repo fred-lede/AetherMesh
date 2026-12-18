@@ -133,3 +133,13 @@ def test_dispatch_not_found_remembers_the_delisting(monkeypatch) -> None:
         service._resolve_provider_and_worker({"model": "stale", "messages": []}, allow_queue=False)
     assert remembered == [("stale", "ollama")]
     assert [body["model"] for body in session.bodies] == ["stale"]
+
+def test_anthropic_path_has_no_fallback_hook():
+    from pathlib import Path
+
+    import runtime.orchestration.anthropic_converter as converter
+
+    assert not hasattr(converter.anthropic_service, "_local_ollama_fallback")
+    assert not hasattr(converter, "local_ollama_fallback")
+    adapter_source = Path("router/anthropic/messages_adapter.py").read_text(encoding="utf-8")
+    assert "X-AIIH-Fallback" not in adapter_source

@@ -13,7 +13,6 @@ from runtime.orchestration.capabilities import required_anthropic_capabilities
 from runtime.orchestration.provider_router import (
     adapter,
     capabilities_for_model,
-    local_ollama_fallback,
     resolve_provider,
 )
 from runtime.orchestration import model_registry_store
@@ -540,11 +539,6 @@ class AnthropicRouter:
     def _adapter(self, provider: str, worker: dict[str, Any] | None):
         return adapter(provider, worker)
 
-    def _local_ollama_fallback(
-        self,
-        required_capabilities: list[str],
-    ) -> tuple[str, dict[str, Any]] | None:
-        return local_ollama_fallback(required_capabilities, self.registry)
 
 
 anthropic_service = AnthropicRouter()
