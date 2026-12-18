@@ -87,49 +87,6 @@ def test_routing_skips_exact_local_model_when_required_capability_missing() -> N
     )
 
 
-def test_openai_resolver_uses_capability_fallback_before_dispatch(monkeypatch) -> None:
-    # node_hosts comes from config/cluster.yaml on a real cluster; pin it so the test
-    # asserts the resolver's behaviour instead of the machine's LAN address.
-    monkeypatch.setattr("config.settings.Settings.node_hosts", lambda self: {})
-    service = RouterService()
-    service.registry = {
-        "models": [
-            {
-                "name": "text-only",
-                "provider": "ollama",
-                "worker_bindings": [{"node_id": "node-01", "port": 11434}],
-                "capabilities": ["chat"],
-            },
-            {
-                "name": "vision-model",
-                "provider": "ollama",
-                "worker_bindings": [{"node_id": "node-01", "port": 11434}],
-                "capabilities": ["chat", "vision"],
-            },
-        ]
-    }
-    payload = {
-        "model": "text-only",
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": "data:image/png;base64,img"},
-                    }
-                ],
-            }
-        ],
-    }
-
-    provider, worker = service._resolve_provider_and_worker(payload, allow_queue=False)
-
-    assert provider == "ollama"
-    assert payload["model"] == "vision-model"
-    assert worker == {"base_url": "http://127.0.0.1:11434"}
-
-
 def test_unknown_model_name_returns_404(monkeypatch: pytest.MonkeyPatch) -> None:
     service = RouterService()
     monkeypatch.setattr(service, "_ensure_registry", lambda: None)

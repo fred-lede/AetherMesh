@@ -415,14 +415,20 @@ def find_registry_model(model: str, registry: dict[str, Any]) -> dict[str, Any] 
     return None
 
 
+def fallback_config() -> dict[str, Any]:
+    block = settings.routing_rules_config().get("fallback", {})
+    return block if isinstance(block, dict) else {}
+
+
 def default_model_fallback(
     required_capabilities: list[str] | set[str],
     registry: dict[str, Any],
 ) -> tuple[str, dict[str, Any]] | None:
-    configured = settings.default_fallback_model()
+    block = fallback_config()
+    configured = str(block.get("default_model", "") or "")
     if not configured:
         return None
-    hint = settings.default_fallback_provider()
+    hint = str(block.get("default_provider", "") or "")
     lookup = f"{hint}/{configured}" if hint and "/" not in configured else configured
     model = find_registry_model(lookup, registry)
     if model is None:
@@ -464,7 +470,7 @@ def ollama_model_for_fallback(
     required: set[str],
     registry: dict[str, Any],
 ) -> tuple[str, dict[str, Any]] | None:
-    explicit_base_url = settings.ollama_fallback_base_url()
+    explicit_base_url = str(fallback_config().get("ollama_base_url", "") or "")
     for model in registry.get("models", []):
         if str(model.get("provider", "ollama")).lower() != "ollama":
             continue

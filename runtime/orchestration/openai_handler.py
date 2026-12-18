@@ -26,6 +26,7 @@ from runtime.orchestration.provider_router import (
     canonical_provider_name,
     capabilities_for_model,
     default_model_fallback,
+    fallback_config,
     find_registry_model,
     is_custom_provider,
     local_ollama_fallback,
@@ -34,13 +35,6 @@ from runtime.orchestration.provider_router import (
 from runtime.orchestration import model_registry_store
 from runtime.orchestration.routing_engine import routing_engine
 from runtime.orchestration.structured_output import apply_structured_output
-from runtime.observability.model_fallbacks import (
-    REASON_CAPABILITY,
-    REASON_FALLBACK_CHAIN,
-    REASON_PROVIDER_FALLBACK,
-    REASON_WARM_PRIORITY,
-    model_fallback_recorder,
-)
 from runtime.rag.injector import inject_rag_context
 from runtime.memory import memory_manager
 from runtime.security.auth.token_tracker import record_token_usage
@@ -295,46 +289,6 @@ class RouterService:
         except ProviderError as exc:
             error = True
             error_code = getattr(exc, "code", "") or self._classify_error_text(str(exc))
-            # Inter-provider failover: try each configured provider_fallbacks entry
-            # before falling through to local ollama.
-            fb_providers = settings.provider_fallbacks_for(
-                str(payload.get("model", "")),
-            ) if provider in ("openai", "gemini", "nvidia_nim", "ollama_cloud") or is_custom_provider(provider) else []
-            for fb_provider in fb_providers:
-                if not self._should_fallback_provider_error(exc):
-                    break
-                fb_pool = _cloud_pool(fb_provider)
-                if fb_pool is None:
-                    logger.debug("provider_fallback %s has no credential pool; skipping", fb_provider)
-                    continue
-                fb_payload = dict(effective_payload)
-                try:
-                    fb_response = fb_pool.chat(fb_payload)
-                    fb_usage = fb_response.get("usage") or {}
-                    self._record_metrics(
-                        model=fb_payload.get("model", ""),
-                        provider=fb_provider,
-                        endpoint="/v1/chat/completions",
-                        streaming=False,
-                        duration_ms=(time.perf_counter() - started) * 1000,
-                        input_tokens=fb_usage.get("prompt_tokens", 0),
-                        output_tokens=fb_usage.get("completion_tokens", 0),
-                        success=True,
-                    )
-                    model_fallback_recorder.record(
-                        requested_model=str(payload.get("model", "")),
-                        served_model=str(fb_payload.get("model", "")),
-                        reason=REASON_PROVIDER_FALLBACK,
-                        provider=fb_provider,
-                        worker=str(getattr(fb_pool, "provider_name", fb_provider)),
-                        detail=f"primary {provider} failed: {error_code}",
-                    )
-                    return fb_response
-                except ProviderError as fb_exc:
-                    logger.warning(
-                        "provider_fallback %s failed: %s; trying next",
-                        fb_provider, fb_exc,
-                    )
             fallback = self._local_ollama_fallback(prepared_payload) if provider != "ollama" else None
             if fallback is not None and self._should_fallback_provider_error(exc):
                 self._finalize_request(
@@ -347,8 +301,6 @@ class RouterService:
                     error_code=error_code,
                 )
                 fallback_payload, fallback_worker = fallback
-                self._record_default_model_fallback(prepared_payload, fallback_payload, provider, error_code, fallback_worker)
-                provider = str((fallback_worker or {}).get("provider") or "ollama")
                 worker = fallback_worker
                 effective_payload = fallback_payload
                 error = False
@@ -406,8 +358,6 @@ class RouterService:
                     error_code=error_code,
                 )
                 fallback_payload, fallback_worker = fallback
-                self._record_default_model_fallback(prepared_payload, fallback_payload, provider, error_code, fallback_worker)
-                provider = str((fallback_worker or {}).get("provider") or "ollama")
                 worker = fallback_worker
                 effective_payload = fallback_payload
                 error = False
@@ -526,43 +476,7 @@ class RouterService:
             except ProviderError as exc:
                 error = True
                 error_code = getattr(exc, "code", "") or self._classify_error_text(str(exc))
-                # Inter-provider failover (streaming): try each configured
-                # provider_fallbacks entry before falling through to local ollama.
-                fb_providers = settings.provider_fallbacks_for(
-                    str(payload.get("model", "")),
-                ) if provider in ("openai", "gemini", "nvidia_nim", "ollama_cloud") or is_custom_provider(provider) else []
-                fb_yielded = False
-                for fb_provider in fb_providers:
-                    if not self._should_fallback_provider_error(exc):
-                        break
-                    fb_pool = _cloud_pool(fb_provider)
-                    if fb_pool is None:
-                        logger.debug("provider_fallback %s has no credential pool; skipping", fb_provider)
-                        continue
-                    fb_payload = dict(effective_payload)
-                    try:
-                        model_fallback_recorder.record(
-                            requested_model=str(payload.get("model", "")),
-                            served_model=str(fb_payload.get("model", "")),
-                            reason=REASON_PROVIDER_FALLBACK,
-                            provider=fb_provider,
-                            worker=str(getattr(fb_pool, "provider_name", fb_provider)),
-                            detail=f"primary {provider} failed (streaming): {error_code}",
-                        )
-                        yield from fb_pool.stream(fb_payload)
-                        fb_yielded = True
-                        error = False
-                        error_code = ""
-                        break
-                    except ProviderError as fb_exc:
-                        logger.warning(
-                            "provider_fallback %s failed (streaming): %s; trying next",
-                            fb_provider, fb_exc,
-                        )
-                if not fb_yielded:
-                    fallback = self._local_ollama_fallback(prepared_payload) if provider != "ollama" else None
-                else:
-                    fallback = None
+                fallback = self._local_ollama_fallback(prepared_payload) if provider != "ollama" else None
                 if fallback is not None and self._should_fallback_provider_error(exc):
                     self._finalize_request(
                         endpoint="/v1/chat/completions",
@@ -574,8 +488,6 @@ class RouterService:
                         error_code=error_code,
                     )
                     fallback_payload, fallback_worker = fallback
-                    self._record_default_model_fallback(prepared_payload, fallback_payload, provider, error_code, fallback_worker)
-                    state["provider"] = str((fallback_worker or {}).get("provider") or "ollama")
                     state["worker"] = fallback_worker
                     state["payload"] = fallback_payload
                     error = False
@@ -634,8 +546,6 @@ class RouterService:
                         error_code=error_code,
                     )
                     fallback_payload, fallback_worker = fallback
-                    self._record_default_model_fallback(prepared_payload, fallback_payload, provider, error_code, fallback_worker)
-                    state["provider"] = str((fallback_worker or {}).get("provider") or "ollama")
                     state["worker"] = fallback_worker
                     state["payload"] = fallback_payload
                     error = False
@@ -941,8 +851,6 @@ class RouterService:
                     error_code=error_code,
                 )
                 fallback_payload, fallback_worker = fallback
-                self._record_default_model_fallback(prepared_payload, fallback_payload, provider, error_code, fallback_worker)
-                provider = str((fallback_worker or {}).get("provider") or "ollama")
                 worker = fallback_worker
                 effective_payload = fallback_payload
                 model = str(fallback_payload.get("model") or model)
@@ -994,8 +902,6 @@ class RouterService:
                     error_code=error_code,
                 )
                 fallback_payload, fallback_worker = fallback
-                self._record_default_model_fallback(prepared_payload, fallback_payload, provider, error_code, fallback_worker)
-                provider = str((fallback_worker or {}).get("provider") or "ollama")
                 worker = fallback_worker
                 effective_payload = fallback_payload
                 model = str(fallback_payload.get("model") or model)
@@ -1204,8 +1110,6 @@ class RouterService:
                             yield from error_yield(exc, self._classify_error_text(str(exc)))
                             return
                         effective_payload, worker = fallback
-                        self._record_default_model_fallback(chat_payload, effective_payload, str(outer_state.get("provider", "")), getattr(exc, "code", "") or self._classify_error_text(str(exc)), worker)
-                        outer_state["provider"] = str((worker or {}).get("provider") or "ollama")
                         outer_state["worker"] = worker
                         outer_state["payload"] = effective_payload
                         self._trace_responses(
@@ -1264,13 +1168,6 @@ class RouterService:
                     fallback = self._local_ollama_fallback(chat_payload)
                     if fallback is not None:
                         effective_payload, worker = fallback
-                        self._record_default_model_fallback(
-                            chat_payload,
-                            effective_payload,
-                            str(outer_state.get("provider", "")),
-                            _unconfigured_provider_code(exc),
-                            worker,
-                        )
                         outer_state["provider"] = str((worker or {}).get("provider") or "ollama")
                         outer_state["worker"] = worker
                         outer_state["payload"] = effective_payload
@@ -1589,7 +1486,7 @@ class RouterService:
         return None
 
     def _configured_ollama_fallback(self, required: set[str]) -> tuple[str, dict[str, Any]] | None:
-        model_name = settings.ollama_fallback_model()
+        model_name = str(fallback_config().get("ollama_default_model", "") or "")
         if not model_name:
             return None
         return self._ollama_model_for_fallback(model_name, required)
@@ -1598,7 +1495,7 @@ class RouterService:
         return local_ollama_fallback(required, self.registry)
 
     def _ollama_model_for_fallback(self, model_name: str, required: set[str]) -> tuple[str, dict[str, Any]] | None:
-        explicit_base_url = settings.ollama_fallback_base_url()
+        explicit_base_url = str(fallback_config().get("ollama_base_url", "") or "")
         for model in self.registry.get("models", []):
             if str(model.get("provider", "ollama")).lower() != "ollama":
                 continue
@@ -1613,49 +1510,6 @@ class RouterService:
                 return None
             return self._ollama_model_tuple(model)
         return None
-
-    def _record_default_model_fallback(
-        self,
-        requested_payload: dict[str, Any],
-        served_payload: dict[str, Any],
-        primary_provider: str,
-        error_code: str,
-        worker: dict[str, Any] | None = None,
-    ) -> None:
-        requested = str((requested_payload or {}).get("model", "") or "")
-        served = str((served_payload or {}).get("model", "") or "")
-        if not requested or not served or requested == served:
-            return
-        self._record_model_fallback(
-            requested_model=requested,
-            served_model=served,
-            reason=REASON_PROVIDER_FALLBACK,
-            provider=str((worker or {}).get("provider") or "ollama"),
-            worker=worker,
-            detail=(
-                f"primary provider {primary_provider or '-'} failed ({error_code or 'unknown'}); "
-                "serving the configured default model"
-            ),
-        )
-
-    @staticmethod
-    def _record_model_fallback(
-        *,
-        requested_model: str,
-        served_model: str,
-        reason: str,
-        provider: str = "",
-        worker: dict[str, Any] | None = None,
-        detail: str = "",
-    ) -> None:
-        model_fallback_recorder.record(
-            requested_model=requested_model,
-            served_model=served_model,
-            reason=reason,
-            provider=provider,
-            worker=str((worker or {}).get("worker_id") or (worker or {}).get("base_url") or ""),
-            detail=detail,
-        )
 
     def _prioritize_warm_models(self, models: list[str]) -> list[str]:
         warm = []
@@ -1766,14 +1620,6 @@ class RouterService:
             substituted = original_model
             original_model, fallback_worker = fallback
             payload["model"] = original_model
-            self._record_model_fallback(
-                requested_model=substituted,
-                served_model=original_model,
-                reason=REASON_CAPABILITY,
-                provider=str((fallback_worker or {}).get("provider") or "ollama"),
-                worker=fallback_worker,
-                detail=f"required capabilities: {', '.join(sorted(required))}",
-            )
             return str((fallback_worker or {}).get("provider") or "ollama"), fallback_worker
 
         try_models = [original_model]
@@ -1819,15 +1665,6 @@ class RouterService:
                             worker = dict(dispatch["worker"])
                             if dispatch.get("assignment_id"):
                                 worker["assignment_id"] = dispatch["assignment_id"]
-                            if current_model != original_model:
-                                self._record_model_fallback(
-                                    requested_model=original_model,
-                                    served_model=current_model,
-                                    reason=REASON_WARM_PRIORITY if warm_reordered else REASON_FALLBACK_CHAIN,
-                                    provider=provider,
-                                    worker=worker,
-                                    detail=f"tried {len(try_models)} candidate model(s): {', '.join(try_models)}",
-                                )
                             return provider, worker
                         else:
                             last_error_resp = response
@@ -1838,8 +1675,6 @@ class RouterService:
 
                 except requests.RequestException as exc:
                     last_error_resp = exc
-                    if current_model == original_model:
-                        pass
 
             if allow_queue and time.monotonic() < deadline:
                 backoff = min(30, 2 ** retry_count)

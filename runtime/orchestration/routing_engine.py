@@ -14,11 +14,6 @@ import yaml
 
 from config.settings import settings
 from cluster.load_balancer import choose_best_worker
-from runtime.observability.model_fallbacks import (
-    REASON_CAPABILITY,
-    REASON_REGISTRY_FALLBACK,
-    model_fallback_recorder,
-)
 
 
 logger = logging.getLogger("routing_engine")
@@ -395,14 +390,6 @@ class ModelRoutingEngine:
                             routed_model = str(fallback.get("name", clean_model))
                             worker = self._worker_for_model(routed_model, routed_model, registry_models)
                             rules_applied.append(f"local_model_fallback {clean_model} -> {routed_model}")
-                            model_fallback_recorder.record(
-                                requested_model=clean_model,
-                                served_model=routed_model,
-                                reason=REASON_REGISTRY_FALLBACK,
-                                provider="ollama",
-                                worker=str((worker or {}).get("worker_id") or (worker or {}).get("base_url") or ""),
-                                detail=f"model_override -> {override}",
-                            )
                 return RoutingDecision(
                     provider=override,
                     model=routed_model,
@@ -525,13 +512,6 @@ class ModelRoutingEngine:
                         reason="capability_fallback",
                     )
                     rules_applied.append(f"capability_fallback {previous_model} -> {best.model}")
-                    model_fallback_recorder.record(
-                        requested_model=clean_model,
-                        served_model=best.model,
-                        reason=REASON_CAPABILITY,
-                        provider=best.provider,
-                        detail=f"required capabilities: {', '.join(sorted(required_capabilities))}",
-                    )
                 else:
                     rules_applied.append(
                         "capability_missing_no_fallback "
@@ -562,14 +542,6 @@ class ModelRoutingEngine:
                         )
                         worker = self._worker_for_model(best.model, best.model, registry_models)
                         rules_applied.append(f"local_model_fallback {clean_model} -> {best.model}")
-                        model_fallback_recorder.record(
-                            requested_model=clean_model,
-                            served_model=best.model,
-                            reason=REASON_REGISTRY_FALLBACK,
-                            provider="ollama",
-                            worker=str((worker or {}).get("worker_id") or (worker or {}).get("base_url") or ""),
-                            detail="requested model has no usable worker or capabilities",
-                        )
                     else:
                         rules_applied.append("no_ollama_worker_available")
 
@@ -731,49 +703,6 @@ class ModelRoutingEngine:
                 return m
         return None
 
-    def _fallback_status(self) -> dict[str, Any]:
-        configured_model = settings.default_fallback_model()
-        configured_base_url = settings.ollama_fallback_base_url()
-        registry_models = settings.model_registry().get("models", [])
-        resolved = None
-        source = "auto"
-
-        if configured_model:
-            configured = self._find_in_registry(configured_model, registry_models)
-            if configured is not None:
-                resolved = configured
-                source = "configured"
-
-        if resolved is None:
-            resolved = self._local_model_fallback(["chat", "tools"], registry_models)
-
-        worker = None
-        resolved_model = ""
-        provider = ""
-        base_url = ""
-        if resolved:
-            resolved_model = str(resolved.get("name", ""))
-            provider = str(resolved.get("provider", ""))
-            worker = self._worker_for_model(resolved_model, resolved_model, registry_models)
-            if provider.lower() == "ollama":
-                if configured_base_url:
-                    worker = {"base_url": configured_base_url}
-                base_url = configured_base_url or str((worker or {}).get("base_url", ""))
-            else:
-                base_url = self._custom_provider_base_url(provider) or str((worker or {}).get("base_url", ""))
-
-        return {
-            "default_model": configured_model,
-            "ollama_default_model": settings.ollama_fallback_model(),
-            "ollama_base_url": configured_base_url,
-            "resolved_model": resolved_model,
-            "resolved_provider": provider,
-            "resolved_base_url": base_url,
-            "source": source if configured_model else "auto",
-            "worker": worker,
-        }
-
-    @staticmethod
     def _custom_provider_base_url(provider: str) -> str:
         wanted = canonical_provider(str(provider or ""))
         for name, entry in (settings.load_custom_providers() or {}).items():
@@ -869,7 +798,6 @@ class ModelRoutingEngine:
                 "state_path": str(self._state_path),
                 "audit_path": str(self._audit_path),
                 "audit_events": self.get_audit_events(limit=12),
-                "fallback": self._fallback_status(),
                 "model_aliases": self._model_alias_status(),
             }
 

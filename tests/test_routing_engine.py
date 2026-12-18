@@ -6,6 +6,7 @@ from unittest.mock import patch, MagicMock
 import pytest
 import requests
 
+from config.settings import Settings
 from runtime.orchestration.routing_engine import ModelRoutingEngine
 
 
@@ -466,7 +467,6 @@ def test_get_routing_status() -> None:
     assert "providers" in status
     assert "local_only" in status
     assert "model_overrides" in status
-    assert "fallback" in status
     assert "ollama" in status["providers"]
     for provider_key in ["enabled", "healthy", "latency_ms", "cooldown_remaining_s"]:
         assert provider_key in status["providers"]["ollama"]
@@ -637,75 +637,6 @@ def test_alias_prefixed_model_routes_to_registry_not_fallback(monkeypatch) -> No
     assert "local_model_fallback" not in " ".join(decision.rules_applied)
 
 
-# ── fallback status (dashboard "Cloud fallback" line) ───────────────
-
-def _fallback_registry() -> list[dict]:
-    return [
-        {
-            "name": "qwen3.8-basalt",
-            "provider": "UM890-Strata",
-            "capabilities": ["chat", "tools", "vision"],
-        },
-        {
-            "name": "gemma4:e4b",
-            "provider": "ollama",
-            "capabilities": ["chat", "tools"],
-            "worker_bindings": [{"node_id": "node-01", "port": 11434}],
-        },
-    ]
-
-
-def _patch_fallback_settings(monkeypatch, default_model: str) -> None:
-    from config.settings import Settings
-
-    monkeypatch.setattr(Settings, "default_fallback_model", lambda self: default_model)
-    monkeypatch.setattr(Settings, "ollama_fallback_model", lambda self: "gemma4:e4b")
-    monkeypatch.setattr(Settings, "ollama_fallback_base_url", lambda self: "http://192.168.1.210:11434")
-    monkeypatch.setattr(Settings, "model_registry", lambda self: {"models": _fallback_registry()})
-    monkeypatch.setattr(
-        Settings,
-        "load_custom_providers",
-        lambda self: {"UM890-Strata": {"api_key": "x", "api_type": "openai", "base_url": "http://192.168.1.201:47832/v1"}},
-    )
-
-
-def test_cloud_fallback_status_reports_the_provider_endpoint(monkeypatch) -> None:
-    engine = ModelRoutingEngine()
-    _patch_fallback_settings(monkeypatch, "qwen3.8-basalt")
-
-    status = engine._fallback_status()
-
-    assert status["resolved_model"] == "qwen3.8-basalt"
-    assert status["resolved_provider"] == "UM890-Strata"
-    assert status["resolved_base_url"] == "http://192.168.1.201:47832/v1"
-    assert status["ollama_default_model"] == "gemma4:e4b"
-    # the Ollama endpoint must not leak in as the cloud model's worker
-    assert status["worker"] is None
-
-
-def test_local_fallback_status_keeps_the_ollama_endpoint(monkeypatch) -> None:
-    engine = ModelRoutingEngine()
-    _patch_fallback_settings(monkeypatch, "gemma4:e4b")
-
-    status = engine._fallback_status()
-
-    assert status["resolved_provider"] == "ollama"
-    assert status["resolved_base_url"] == "http://192.168.1.210:11434"
-    assert status["worker"] == {"base_url": "http://192.168.1.210:11434"}
-
-
-def test_fallback_status_without_a_known_endpoint_is_empty(monkeypatch) -> None:
-    engine = ModelRoutingEngine()
-    _patch_fallback_settings(monkeypatch, "qwen3.8-basalt")
-    from config.settings import Settings
-
-    monkeypatch.setattr(Settings, "load_custom_providers", lambda self: {})
-
-    status = engine._fallback_status()
-
-    assert status["resolved_base_url"] == ""
-
-
 def test_re_registered_custom_provider_is_enabled_again(monkeypatch) -> None:
     """A provider removed from custom_providers.json must not stay disabled once re-added."""
     from runtime.orchestration import routing_engine as routing_engine_module
@@ -755,3 +686,9 @@ def test_test_suite_state_files_stay_out_of_the_repository() -> None:
     repo_config = Path(__file__).resolve().parent.parent / "config"
     assert routing_engine._state_path.parent != repo_config
     assert routing_engine._audit_path.parent != repo_config
+
+
+def test_fallback_settings_are_gone() -> None:
+    assert not hasattr(Settings, "ollama_fallback_model")
+    assert not hasattr(Settings, "default_fallback_model")
+    assert not hasattr(Settings, "provider_fallbacks_for")

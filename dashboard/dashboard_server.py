@@ -25,7 +25,7 @@ from config.settings import settings
 from providers.http_client import get_session
 from providers.rerank_adapter import RerankAdapter
 from metrics.request_metrics import request_metrics
-from runtime.orchestration.provider_router import canonical_provider_name, credential_pool_status, reload_credential_pools, custom_provider_status, reload_custom_providers
+from runtime.orchestration.provider_router import canonical_provider_name, credential_pool_status, fallback_config, reload_credential_pools, custom_provider_status, reload_custom_providers
 from runtime.orchestration import model_references, model_registry_store
 from runtime.orchestration.routing_engine import routing_engine
 from runtime.multi_agent import coordinator
@@ -358,7 +358,7 @@ def _check_cloud_providers() -> list[dict[str, Any]]:
 
 
 def _probe_local_ollama() -> dict[str, Any]:
-    base_url = settings.ollama_fallback_base_url() or os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
+    base_url = str(fallback_config().get("ollama_base_url", "") or "") or os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
     base_url = base_url.rstrip("/")
     try:
         response = get_session().get(f"{base_url}/api/tags", timeout=2)
@@ -603,7 +603,6 @@ def _enrich_models(models: list[dict[str, Any]], workers: list[dict[str, Any]]) 
         row["workers_configured_count"] = len(configured)
         row["workers_online_count"] = len(online)
         row["workers_resident_count"] = len(resident)
-        row["provider_fallbacks"] = settings.provider_fallbacks_for(model_name) if model_name else []
         enriched.append(row)
     return enriched
 
@@ -690,51 +689,6 @@ def _router_rerank_pool() -> list[dict[str, Any]]:
     except (requests.RequestException, ValueError):
         LOGGER.debug("router rerank pool unavailable", exc_info=True)
     return []
-
-
-def _router_model_fallbacks(limit: int = 25) -> dict[str, Any]:
-    """Substitution events live only in the router process that served the request."""
-    empty = {"substitutions": 0, "pairs": []}
-    events: list[dict[str, Any]] = []
-    pairs: dict[tuple[str, str], int] = {}
-    substitutions = 0
-    for base_url in {ROUTER_BASE_URL, settings.anthropic_router_url}:
-        try:
-            response = get_session().get(
-                f"{base_url}/api/model-fallbacks",
-                params={"limit": limit},
-                headers={"x-api-key": _router_api_key()},
-                timeout=5,
-            )
-            if not response.ok:
-                continue
-            payload = response.json() or {}
-        except (requests.RequestException, ValueError):
-            LOGGER.debug("router model fallbacks unavailable (%s)", base_url, exc_info=True)
-            continue
-        summary = payload.get("summary") if isinstance(payload.get("summary"), dict) else {}
-        substitutions += int(summary.get("substitutions", 0) or 0)
-        for pair in summary.get("pairs") or []:
-            if not isinstance(pair, dict):
-                continue
-            key = (str(pair.get("requested_model", "")), str(pair.get("served_model", "")))
-            pairs[key] = pairs.get(key, 0) + int(pair.get("count", 0) or 0)
-        raw_events = payload.get("events")
-        if isinstance(raw_events, list):
-            for entry in raw_events:
-                if isinstance(entry, dict):
-                    events.append({**entry, "router": base_url})
-    events.sort(key=lambda entry: float(entry.get("timestamp", 0.0) or 0.0), reverse=True)
-    merged_pairs = [
-        {"requested_model": requested, "served_model": served, "count": count}
-        for (requested, served), count in sorted(pairs.items(), key=lambda item: item[1], reverse=True)
-    ]
-    if not events and not merged_pairs:
-        return {"summary": empty, "events": []}
-    return {
-        "summary": {"substitutions": substitutions, "pairs": merged_pairs},
-        "events": events[:limit],
-    }
 
 
 def _enrich_pool_entries(entries: list[dict[str, Any]], worker_index: dict[tuple[str, int], dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1371,7 +1325,7 @@ def _build_overview() -> dict[str, Any]:
     models_enriched = _enrich_models(model_items, worker_items)
     rerank_pool = _rerank_pool_status(worker_items)
     node_items = _enrich_cluster_nodes(node_items, rerank_pool)
-    model_fallbacks = _router_model_fallbacks()
+    model_fallbacks = None
     rerank_summary = {
         "endpoints": len(rerank_pool),
         "healthy": sum(1 for entry in rerank_pool if entry.get("ok")),
@@ -1617,36 +1571,6 @@ def custom_providers_reload() -> dict[str, Any]:
     reloaded = reload_custom_providers()
     _notify_routers_custom_providers_reload()
     return {"ok": True, "providers": list(reloaded.keys())}
-
-
-@api.get("/model-fallbacks/options")
-def model_fallback_options() -> dict[str, Any]:
-    registry = settings.model_registry()
-    entries = [item for item in registry.get("models", []) if isinstance(item, dict) and item.get("name")]
-    counts: dict[str, int] = {}
-    for item in entries:
-        name = str(item.get("name"))
-        counts[name] = counts.get(name, 0) + 1
-    options: list[dict[str, Any]] = []
-    for item in entries:
-        name = str(item.get("name"))
-        provider = str(item.get("provider", "ollama"))
-        capabilities = [str(c) for c in (item.get("capabilities") or [])]
-        options.append({
-            "value": f"{provider}/{name}" if counts[name] > 1 else name,
-            "model": name,
-            "provider": provider,
-            "label": f"{name} ({provider})",
-            "local": provider.lower() == "ollama",
-            "capabilities": capabilities,
-            "chat_capable": not capabilities or "chat" in capabilities,
-        })
-    return {
-        "options": options,
-        "current": settings.default_fallback_model(),
-        "current_provider": settings.default_fallback_provider(),
-        "ollama_default_model": settings.ollama_fallback_model(),
-    }
 
 
 @api.post("/model-fallbacks")

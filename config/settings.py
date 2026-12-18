@@ -217,20 +217,6 @@ class Settings:
     def model_registry(self) -> dict[str, Any]:
         return self.load_yaml("models.yaml")
 
-    def provider_fallbacks_for(self, model_name: str) -> list[str]:
-        name = str(model_name or "").strip()
-        if not name:
-            return []
-        seen: list[str] = []
-        for model in self.model_registry().get("models", []):
-            if str(model.get("name", "")).strip() != name:
-                continue
-            for fb in model.get("provider_fallbacks") or []:
-                fb_str = str(fb).strip()
-                if fb_str and fb_str not in seen:
-                    seen.append(fb_str)
-        return seen
-
     def model_vram_estimate_mb(self, model_name: str) -> int:
         for model in self.model_registry().get("models", []):
             if model.get("name") == model_name:
@@ -398,117 +384,6 @@ class Settings:
                 return target
         return clean_model
 
-    def ollama_fallback_model(self) -> str:
-        from_env = os.getenv("AIIH_OLLAMA_FALLBACK_MODEL", "").strip()
-        if from_env:
-            return from_env
-        fallback = self.routing_rules_config().get("fallback", {})
-        if isinstance(fallback, dict):
-            return str(fallback.get("ollama_default_model", "") or "").strip()
-        return ""
-
-    def ollama_fallback_base_url(self) -> str:
-        from_env = os.getenv("AIIH_OLLAMA_FALLBACK_BASE_URL", "").strip()
-        if from_env:
-            return from_env.rstrip("/")
-        fallback = self.routing_rules_config().get("fallback", {})
-        if isinstance(fallback, dict):
-            return str(fallback.get("ollama_base_url", "") or "").strip().rstrip("/")
-        return ""
-
-    def default_fallback_model(self) -> str:
-        fallback = self.routing_rules_config().get("fallback", {})
-        if isinstance(fallback, dict):
-            configured = str(fallback.get("default_model", "") or "").strip()
-            if configured:
-                return configured
-        return self.ollama_fallback_model()
-
-    def default_fallback_provider(self) -> str:
-        fallback = self.routing_rules_config().get("fallback", {})
-        if isinstance(fallback, dict):
-            return str(fallback.get("default_provider", "") or "").strip()
-        return ""
-
-    _FALLBACK_KEY_RE = re.compile(r"^(\s*)(default_model|default_provider):(.*)$")
-
-    @staticmethod
-    def _yaml_scalar(value: str) -> str:
-        text = str(value)
-        if not text:
-            return '""'
-        needs_quote = (
-            text.strip() != text
-            or ": " in text
-            or " #" in text
-            or text[0] in "-?:[]{}#,`&*!|>'\"%@%"
-            or text.lower() in {"true", "false", "yes", "no", "null", "on", "off"}
-        )
-        if needs_quote:
-            escaped = text.replace("\\", "\\\\").replace('"', '\\"')
-            return f'"{escaped}"'
-        return text
-
-    @staticmethod
-    def _fallback_block_start(lines: list[str]) -> int | None:
-        for index, line in enumerate(lines):
-            if line.rstrip() == "fallback:":
-                return index
-        return None
-
-    @staticmethod
-    def _fallback_block_end(lines: list[str], start: int) -> int:
-        index = start + 1
-        while index < len(lines):
-            stripped = lines[index].strip()
-            if stripped and not lines[index][:1].isspace() and not stripped.startswith("#"):
-                break
-            index += 1
-        return index
-
-    def save_default_fallback_model(self, model: str, provider: str = "") -> None:
-        name = str(model or "").strip()
-        hint = str(provider or "").strip()
-        if not name:
-            raise ValueError("default fallback model is required")
-        path = self.config_path("routing_rules.yaml")
-        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-        start = self._fallback_block_start(lines)
-        if start is None:
-            if lines and lines[-1].strip():
-                lines.append("")
-            lines.append("fallback:")
-            lines.append(f"  default_model: {self._yaml_scalar(name)}")
-            if hint:
-                lines.append(f"  default_provider: {self._yaml_scalar(hint)}")
-            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-            return
-
-        end = self._fallback_block_end(lines, start)
-        updated: dict[str, str] = {"default_model": name}
-        if hint:
-            updated["default_provider"] = hint
-        written: set[str] = set()
-        rebuilt: list[str] = []
-        for index, line in enumerate(lines):
-            if index < start or index >= end:
-                rebuilt.append(line)
-                continue
-            match = self._FALLBACK_KEY_RE.match(line)
-            key = match.group(2) if match else ""
-            if key in updated:
-                rebuilt.append(f"{match.group(1)}{key}: {self._yaml_scalar(updated[key])}")
-                written.add(key)
-            elif key == "default_provider":
-                continue
-            else:
-                rebuilt.append(line)
-        insertion = start + 1
-        for key in ("default_model", "default_provider"):
-            if key in updated and key not in written:
-                rebuilt.insert(insertion, f"  {key}: {self._yaml_scalar(updated[key])}")
-                insertion += 1
-        path.write_text("\n".join(rebuilt) + "\n", encoding="utf-8")
 
     def cluster_config(self) -> dict[str, Any]:
         return self.load_yaml("cluster.yaml")
