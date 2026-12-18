@@ -78,3 +78,25 @@ def failure_http_error(code: str, *, message: str, **kw: Any) -> HTTPException:
     if status == 429 and kw.get("retry_after_s") is not None:
         headers = {"Retry-After": str(int(kw["retry_after_s"]))}
     return HTTPException(status_code=status, detail=build_failure(code, message=message, **kw), headers=headers)
+
+_DETAIL_KEYS = ("model", "provider", "worker", "retry_after_s", "alternatives", "raw")
+
+
+def failure_from_exception(exc: BaseException) -> dict[str, Any]:
+    detail = getattr(exc, "detail", None)
+    if isinstance(detail, dict) and detail.get("code"):
+        extras = {k: v for k, v in (detail.get("details") or {}).items() if k in _DETAIL_KEYS}
+        return build_failure(str(detail["code"]), message=str(detail.get("message") or exc), **extras)
+    code = str(getattr(exc, "code", "") or "")
+    if code in FAILURE_TYPE:
+        return build_failure(code, message=str(exc))
+    status = int(getattr(exc, "status_code", 0) or 0)
+    if status == 429:
+        code = "no_capacity"
+    elif status == 504:
+        code = "timeout"
+    elif status in (502, 503):
+        code = "worker_unavailable"
+    else:
+        code = "unclassified_error"
+    return build_failure(code, message=str(exc), raw=str(exc) if code == "unclassified_error" else None)

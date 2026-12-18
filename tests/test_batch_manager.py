@@ -159,3 +159,24 @@ def test_persists_across_reload(tmp_path, monkeypatch):
     wait_batch(manager, batch["id"])
     reloaded = BatchManager(base_dir=tmp_path / "batches")
     assert reloaded.get_batch(batch["id"])["status"] == "completed"
+
+
+def test_batch_item_error_carries_code_and_details(tmp_path, monkeypatch):
+    from runtime.errors.failure_report import failure_http_error
+
+    file_id = make_input_file(tmp_path, [{"custom_id": "a", "body": {"model": "x"}}])
+    manager = make_manager(tmp_path, monkeypatch)
+
+    def handler(body):
+        raise failure_http_error("worker_unavailable", message="no worker", model="x", provider="ollama")
+
+    batch = manager.create_batch(file_id, "/v1/chat/completions", "24h", handler)
+    finished = wait_batch(manager, batch["id"])
+    assert finished["request_counts"]["failed"] == 1
+
+    line = json.loads((tmp_path / finished["output_file_id"]).read_text(encoding="utf-8").strip())
+    error = line["error"]
+    assert isinstance(error["message"], str) and error["message"] == "no worker"
+    assert error["code"] == "worker_unavailable"
+    assert error["details"]["model"] == "x"
+    assert finished["errors"][0]["message"] == "no worker"

@@ -800,3 +800,24 @@ def _prepend_reasoning_output(completed_event: dict[str, Any], item: dict[str, A
         "type": "reasoning",
         "summary": [{"type": "summary_text", "text": str(item.get("text") or "")}],
     })
+
+
+def response_failed_event(response_id: str, failure: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "response.failed",
+        "data": {
+            "type": "response.failed",
+            "response": {
+                "id": response_id,
+                "object": "response",
+                "created_at": response_created_at(),
+                "status": "failed",
+                "error": {
+                    "code": failure.get("code"),
+                    "type": failure.get("type"),
+                    "message": failure.get("message"),
+                    "details": failure.get("details") or {},
+                },
+            },
+        },
+    }

@@ -409,8 +409,17 @@ class RouterService:
                 error = True
                 error_code = getattr(exc, "code", "") or self._classify_error_text(str(exc))
                 error_type = "rate_limit_error" if getattr(exc, "status_code", None) == 429 else "provider_error"
-                payload_err = {"message": str(exc), "type": error_type, "code": error_code}
                 retry_after = getattr(exc, "retry_after", None)
+                payload_err = {
+                    "message": str(exc),
+                    "type": error_type,
+                    "code": error_code,
+                    "details": {
+                        "model": state["payload"].get("model", ""),
+                        "provider": str(state["provider"]),
+                        "retry_after_s": retry_after,
+                    },
+                }
                 if retry_after:
                     payload_err["retry_after"] = retry_after
                 self._record_metrics(
@@ -436,7 +445,15 @@ class RouterService:
                     success=False,
                     error=str(exc)[:200],
                 )
-                yield {"error": {"message": str(exc), "type": "provider_timeout", "code": error_code}}
+                yield {"error": {
+                    "message": str(exc),
+                    "type": "provider_timeout",
+                    "code": error_code,
+                    "details": {
+                        "model": state["payload"].get("model", ""),
+                        "provider": str(state["provider"]),
+                    },
+                }}
                 yield "[DONE]"
             except requests.RequestException as exc:
                 error = True
@@ -450,7 +467,15 @@ class RouterService:
                     success=False,
                     error=str(exc)[:200],
                 )
-                yield {"error": {"message": str(exc), "type": "provider_unreachable", "code": error_code}}
+                yield {"error": {
+                    "message": str(exc),
+                    "type": "provider_unreachable",
+                    "code": error_code,
+                    "details": {
+                        "model": state["payload"].get("model", ""),
+                        "provider": str(state["provider"]),
+                    },
+                }}
                 yield "[DONE]"
             finally:
                 self._finalize_request(

@@ -303,3 +303,43 @@ def test_execution_plan_wraps_graph() -> None:
     ep = ExecutionPlan(graph=g, task="test", context={})
     assert ep.task == "test"
     assert ep.node_count == 1
+
+
+def test_chat_stream_error_event_carries_details(monkeypatch) -> None:
+    import runtime.orchestration.openai_handler as oh
+    from providers.base import ProviderError
+
+    class _BoomAdapter:
+        def is_available(self) -> bool:
+            return True
+
+        def stream(self, payload):
+            raise ProviderError("upstream down", code="worker_unavailable")
+            yield {}
+
+    monkeypatch.setattr(oh, "adapter", lambda provider, worker: _BoomAdapter())
+    service = oh.RouterService()
+    monkeypatch.setattr(
+        service,
+        "_resolve_provider_and_worker",
+        lambda payload, allow_queue=True: ("ollama", {"base_url": "http://127.0.0.1:11434"}),
+    )
+    service.registry = {
+        "models": [
+            {
+                "name": "gemma4:12b",
+                "provider": "ollama",
+                "capabilities": ["chat"],
+                "worker_bindings": [{"base_url": "http://127.0.0.1:11434"}],
+            }
+        ]
+    }
+    result = list(
+        service.handle_streaming_chat(
+            {"model": "gemma4:12b", "messages": [{"role": "user", "content": "hi"}], "stream": True}
+        ).iterator
+    )
+    errors = [item["error"] for item in result if isinstance(item, dict) and "error" in item]
+    assert errors, result
+    assert errors[0]["code"] == "worker_unavailable"
+    assert errors[0]["details"]["model"] == "gemma4:12b"

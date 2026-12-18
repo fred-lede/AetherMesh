@@ -156,16 +156,26 @@ class BatchManager:
                 )
                 batch["request_counts"]["completed"] += 1
             except Exception as exc:
+                detail = getattr(exc, "detail", None)
+                if isinstance(detail, dict) and detail.get("code"):
+                    error = {
+                        "message": str(detail.get("message") or exc),
+                        "code": str(detail["code"]),
+                        "type": detail.get("type"),
+                        "details": detail.get("details") or {},
+                    }
+                else:
+                    error = {"message": str(exc), "code": "batch_request_failed", "param": None}
                 output_lines.append(
                     {
                         "id": None,
                         "custom_id": item["custom_id"],
                         "response": None,
-                        "error": {"message": str(exc), "code": "batch_request_failed", "param": None},
+                        "error": error,
                     }
                 )
                 batch["request_counts"]["failed"] += 1
-                batch["errors"].append({"custom_id": item["custom_id"], "message": str(exc)})
+                batch["errors"].append({"custom_id": item["custom_id"], "message": error["message"]})
             if (batch["request_counts"]["completed"] + batch["request_counts"]["failed"]) % 10 == 0:
                 self._save(batch)
 

@@ -104,3 +104,25 @@ def test_keepalive_frames_carry_the_response_model() -> None:
     assert keepalives, "expected at least one keepalive frame"
     for event in keepalives:
         assert event["response"]["model"] == "gemma4:e4b"
+
+
+def test_stream_failure_emits_response_failed() -> None:
+    from runtime.errors.failure_report import build_failure
+    from runtime.responses.response_stream import response_failed_event
+
+    failure = build_failure(
+        "worker_unavailable",
+        message="No worker is available for `gemma4:12b`.",
+        model="gemma4:12b",
+        provider="ollama",
+    )
+    from runtime.responses.response_stream import response_stream_encoder
+
+    event = response_failed_event("resp_failed", failure)
+    assert event["type"] == "response.failed"
+    response = json.loads(response_stream_encoder.encode(event).split("data: ", 1)[1])["response"]
+    assert response["id"] == "resp_failed"
+    assert response["status"] == "failed"
+    assert response["error"]["code"] == "worker_unavailable"
+    assert response["error"]["type"] == "server_error"
+    assert response["error"]["details"]["model"] == "gemma4:12b"

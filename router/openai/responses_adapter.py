@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import queue as q_module
+import uuid
 import threading
 from typing import Any, AsyncIterable, Iterable
 
@@ -11,7 +12,8 @@ from fastapi import APIRouter, Body, Request
 from fastapi.responses import StreamingResponse
 
 from runtime.responses.output_converter import response_created_at
-from runtime.responses.response_stream import response_stream_encoder
+from runtime.errors.failure_report import failure_from_exception
+from runtime.responses.response_stream import response_failed_event, response_stream_encoder
 
 logger = logging.getLogger("responses.adapter")
 
@@ -81,7 +83,10 @@ async def _stream_with_keepalive(
                 break
             if isinstance(item, BaseException):
                 logger.error("Keepalive reader exception item: %s", item)
-                raise item
+                yield response_stream_encoder.encode(
+                    response_failed_event(_response_id or f"resp_{uuid.uuid4().hex[:16]}", failure_from_exception(item))
+                )
+                return
             if not _response_id or not _response_model:
                 _note_frame(item)
             try:
