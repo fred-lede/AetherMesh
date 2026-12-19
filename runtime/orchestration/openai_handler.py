@@ -144,6 +144,10 @@ def remember_delist(model: str, provider: str) -> None:
         delist_cache().remember(model, provider)
 
 
+_CLIENT_ERROR_STATUSES = (400, 404, 422)
+_CLIENT_ERROR_CODES = frozenset({"bad_request", "model_not_found", "model_delisted", "unsupported_capabilities"})
+
+
 class RouterService:
     def __init__(self) -> None:
         self.registry = settings.model_registry()
@@ -332,6 +336,25 @@ class RouterService:
                 success=False,
                 error=str(exc)[:200],
             )
+            failover = self._try_provider_failover(payload, effective_payload, provider) if self._provider_failover_allowed(exc, error_code) else None
+            if failover is not None:
+                fb_provider, fb_response = failover
+                fb_usage = fb_response.get("usage") or {}
+                self._record_metrics(
+                    model=effective_payload.get("model", ""),
+                    provider=fb_provider,
+                    endpoint="/v1/chat/completions",
+                    streaming=False,
+                    duration_ms=(time.perf_counter() - started) * 1000,
+                    input_tokens=fb_usage.get("prompt_tokens", 0),
+                    output_tokens=fb_usage.get("completion_tokens", 0),
+                    user_id=user_id,
+                    api_key_id=api_key_id,
+                    success=True,
+                )
+                error = False
+                error_code = ""
+                return fb_response
             raise self._provider_http_error(
                 exc,
                 code=error_code,
@@ -351,6 +374,25 @@ class RouterService:
                 success=False,
                 error=str(exc)[:200],
             )
+            failover = self._try_provider_failover(payload, effective_payload, provider)
+            if failover is not None:
+                fb_provider, fb_response = failover
+                fb_usage = fb_response.get("usage") or {}
+                self._record_metrics(
+                    model=effective_payload.get("model", ""),
+                    provider=fb_provider,
+                    endpoint="/v1/chat/completions",
+                    streaming=False,
+                    duration_ms=(time.perf_counter() - started) * 1000,
+                    input_tokens=fb_usage.get("prompt_tokens", 0),
+                    output_tokens=fb_usage.get("completion_tokens", 0),
+                    user_id=user_id,
+                    api_key_id=api_key_id,
+                    success=True,
+                )
+                error = False
+                error_code = ""
+                return fb_response
             raise self._as_http_error(status_code=504, code=error_code, message=str(exc)) from exc
         except requests.RequestException as exc:
             error = True
@@ -364,6 +406,25 @@ class RouterService:
                 success=False,
                 error=str(exc)[:200],
             )
+            failover = self._try_provider_failover(payload, effective_payload, provider)
+            if failover is not None:
+                fb_provider, fb_response = failover
+                fb_usage = fb_response.get("usage") or {}
+                self._record_metrics(
+                    model=effective_payload.get("model", ""),
+                    provider=fb_provider,
+                    endpoint="/v1/chat/completions",
+                    streaming=False,
+                    duration_ms=(time.perf_counter() - started) * 1000,
+                    input_tokens=fb_usage.get("prompt_tokens", 0),
+                    output_tokens=fb_usage.get("completion_tokens", 0),
+                    user_id=user_id,
+                    api_key_id=api_key_id,
+                    success=True,
+                )
+                error = False
+                error_code = ""
+                return fb_response
             raise self._as_http_error(status_code=502, code=error_code, message=str(exc)) from exc
         finally:
             self._finalize_request(
@@ -404,6 +465,8 @@ class RouterService:
             error = False
             error_code = ""
             last_chunk = None
+            yielded_any = False
+            primary_provider = str(provider)
             try:
                 if adapter is None:
                     raise construction_error
@@ -411,9 +474,18 @@ class RouterService:
                     if isinstance(item, dict):
                         last_chunk = item
                     yield item
+                    yielded_any = True
             except ProviderError as exc:
-                error = True
                 error_code = getattr(exc, "code", "") or self._classify_error_text(str(exc))
+                if not yielded_any and self._provider_failover_allowed(exc, error_code):
+                    for item in self._iter_stream_failover(state, payload):
+                        if isinstance(item, dict):
+                            last_chunk = item
+                        yield item
+                        yielded_any = True
+                    if str(state["provider"]) != primary_provider:
+                        return
+                error = True
                 error_type = "rate_limit_error" if getattr(exc, "status_code", None) == 429 else "provider_error"
                 retry_after = getattr(exc, "retry_after", None)
                 payload_err = {
@@ -440,6 +512,14 @@ class RouterService:
                 yield {"error": payload_err}
                 yield "[DONE]"
             except requests.Timeout as exc:
+                if not yielded_any:
+                    for item in self._iter_stream_failover(state, payload):
+                        if isinstance(item, dict):
+                            last_chunk = item
+                        yield item
+                        yielded_any = True
+                    if str(state["provider"]) != primary_provider:
+                        return
                 error = True
                 error_code = "provider_timeout"
                 self._record_metrics(
@@ -462,6 +542,14 @@ class RouterService:
                 }}
                 yield "[DONE]"
             except requests.RequestException as exc:
+                if not yielded_any:
+                    for item in self._iter_stream_failover(state, payload):
+                        if isinstance(item, dict):
+                            last_chunk = item
+                        yield item
+                        yielded_any = True
+                    if str(state["provider"]) != primary_provider:
+                        return
                 error = True
                 error_code = "provider_unreachable"
                 self._record_metrics(
@@ -1154,6 +1242,62 @@ class RouterService:
             detail["retry_after"] = retry_after
             headers = {"Retry-After": str(retry_after)}
         return HTTPException(status_code=status_code, detail=detail, headers=headers)
+
+
+    def _provider_failover_allowed(self, exc: BaseException, error_code: str) -> bool:
+        status = int(getattr(exc, "status_code", None) or 0)
+        if status in _CLIENT_ERROR_STATUSES:
+            return False
+        if error_code in _CLIENT_ERROR_CODES:
+            return False
+        return True
+
+
+    def _registry_provider_fallbacks(self, model: Any, current_provider: str) -> list[str]:
+        entry = self._find_registry_model(str(model or ""))
+        if not entry:
+            return []
+        current = canonical_provider_name(str(current_provider))
+        targets: list[str] = []
+        for name in entry.get("provider_fallbacks") or []:
+            canonical = canonical_provider_name(str(name))
+            if canonical and canonical != current and canonical not in targets:
+                targets.append(canonical)
+        return targets
+
+
+    def _try_provider_failover(self, payload: dict[str, Any], effective_payload: dict[str, Any], provider: str) -> tuple[str, dict[str, Any]] | None:
+        for target in self._registry_provider_fallbacks(effective_payload.get("model"), provider):
+            pool = _cloud_pool(target)
+            if pool is None:
+                continue
+            try:
+                response = pool.chat(dict(effective_payload))
+            except (ProviderError, requests.Timeout, requests.RequestException) as exc:
+                logger.warning("provider_failover chat failed model=%s from=%s target=%s error=%s", effective_payload.get("model"), provider, target, str(exc)[:200])
+                continue
+            payload["_provider_failover"] = f"{provider} -> {target}"
+            logger.info("provider_failover chat served model=%s from=%s target=%s", effective_payload.get("model"), provider, target)
+            return target, response
+        return None
+
+
+    def _iter_stream_failover(self, state: dict[str, Any], payload: dict[str, Any]):
+        primary = str(state["provider"])
+        for target in self._registry_provider_fallbacks(state["payload"].get("model"), primary):
+            pool = _cloud_pool(target)
+            if pool is None:
+                continue
+            try:
+                for item in pool.stream(dict(state["payload"])):
+                    yield item
+            except (ProviderError, requests.Timeout, requests.RequestException) as exc:
+                logger.warning("provider_failover stream failed model=%s from=%s target=%s error=%s", state["payload"].get("model"), primary, target, str(exc)[:200])
+                continue
+            state["provider"] = target
+            payload["_provider_failover"] = f"{primary} -> {target}"
+            logger.info("provider_failover stream served model=%s from=%s target=%s", state["payload"].get("model"), primary, target)
+            return
 
 
     def _classify_error_text(self, text: str) -> str:

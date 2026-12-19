@@ -11,6 +11,7 @@ from router.streaming_router import async_stream_response
 from runtime.orchestration.structured_output import StructuredOutputError
 
 MODEL_FALLBACK_HEADER = "X-AIIH-Model-Fallback"
+PROVIDER_FAILOVER_HEADER = "X-AIIH-Provider-Failover"
 
 
 def _fallback_header_value(requested_model: Any, served_model: Any) -> str | None:
@@ -19,6 +20,11 @@ def _fallback_header_value(requested_model: Any, served_model: Any) -> str | Non
     if not requested or not served or requested == served:
         return None
     return f"{requested} -> {served}"
+
+
+def _provider_failover_header_value(payload: dict[str, Any]) -> str | None:
+    value = str(payload.get("_provider_failover") or "")
+    return value or None
 
 
 def create_chat_completions_route(service: Any):
@@ -42,7 +48,13 @@ def create_chat_completions_route(service: Any):
         except StructuredOutputError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         header_value = _fallback_header_value(requested_model, payload.get("model"))
-        if header_value and isinstance(result, dict):
-            return JSONResponse(content=jsonable_encoder(result), headers={MODEL_FALLBACK_HEADER: header_value})
+        failover_header = _provider_failover_header_value(payload)
+        if isinstance(result, dict) and (header_value or failover_header):
+            headers: dict[str, str] = {}
+            if header_value:
+                headers[MODEL_FALLBACK_HEADER] = header_value
+            if failover_header:
+                headers[PROVIDER_FAILOVER_HEADER] = failover_header
+            return JSONResponse(content=jsonable_encoder(result), headers=headers)
         return result
     return chat_completions
