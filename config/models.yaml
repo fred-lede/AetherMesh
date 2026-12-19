@@ -52,17 +52,6 @@ models:
   estimated_vram_mb: null
   context_length: 262144
   max_output_tokens: null
-- name: qwen3.8:27b
-  provider: ollama
-  worker_bindings: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 262144
-  max_output_tokens: null
 - name: gemma4:31b-it-qat
   provider: ollama
   worker_bindings: []
@@ -143,23 +132,6 @@ models:
   - vision
   estimated_vram_mb: 15000
   context_length: 131072
-  max_output_tokens: null
-- name: qwen3-vl:8b
-  provider: ollama
-  worker_bindings:
-  - node_id: node-mac-01
-    port: 11434
-  - node_id: node-01
-    port: 11434
-  - node_id: node-01
-    port: 11435
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 262144
   max_output_tokens: null
 - name: glm-ocr:bf16
   provider: ollama
@@ -273,21 +245,6 @@ models:
   estimated_vram_mb: null
   context_length: 262144
   max_output_tokens: null
-- name: qwen3.5:9b
-  provider: ollama
-  worker_bindings:
-  - node_id: node-01
-    port: 11435
-  - node_id: node-01
-    port: 11434
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 262144
-  max_output_tokens: null
 - name: translategemma:4b
   provider: ollama
   worker_bindings:
@@ -341,16 +298,6 @@ models:
   estimated_vram_mb: null
   context_length: 1047576
   max_output_tokens: 131072
-- name: big-pickle
-  provider: OpenCode
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  estimated_vram_mb: null
-  context_length: 200000
-  max_output_tokens: 32000
 - name: agnes-2.0-flash
   provider: agnes
   worker_ports: []
@@ -526,39 +473,6 @@ models:
   context_length: 262144
   max_output_tokens: null
 - name: iq3_xxs
-  provider: K9-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 200000
-  max_output_tokens: 32000
-- name: iq3_s
-  provider: UM890-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 256000
-  max_output_tokens: 32000
-- name: iq3_xxs
-  provider: UM890-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 256000
-  max_output_tokens: 32000
-- name: iq3_xxs
   provider: M4-Strata
   worker_ports: []
   capabilities:
@@ -619,72 +533,6 @@ models:
   estimated_vram_mb: null
   context_length: 200000
   max_output_tokens: 32000
-- name: q2_0
-  provider: K9-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 64000
-  max_output_tokens: 16000
-- name: coder-iq1_m
-  provider: K9-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 128000
-  max_output_tokens: 32000
-- name: coder-iq1_m
-  provider: UM890-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 200000
-  max_output_tokens: 32000
-- name: q2_0
-  provider: UM890-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 256000
-  max_output_tokens: 32000
-- name: ista-das-coder
-  provider: UM890-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 256000
-  max_output_tokens: 32000
-- name: q8_0
-  provider: UM890-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 64000
-  max_output_tokens: 16000
 - name: mimo-v2.6:9b
   provider: ollama
   worker_bindings:
@@ -731,72 +579,6 @@ models:
   estimated_vram_mb: null
   context_length: 1048576
   max_output_tokens: 64000
-- name: sq-20
-  provider: UM890-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 128000
-  max_output_tokens: 32000
-- name: sq-20
-  provider: K9-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 128000
-  max_output_tokens: 32000
-- name: sq-96
-  provider: UM890-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 128000
-  max_output_tokens: 32000
-- name: sq-20
-  provider: M4-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 128000
-  max_output_tokens: 32000
-- name: sq-64
-  provider: UM890-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 128000
-  max_output_tokens: 32000
-- name: q8_0
-  provider: K9-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 200000
-  max_output_tokens: 32000
 - name: embeddinggemma-2:740m
   provider: ollama
   worker_bindings:
@@ -812,18 +594,7 @@ models:
   estimated_vram_mb: null
   context_length: 256000
   max_output_tokens: null
-- name: K9-Strata//home/fred/ai/gguf_models/Inkling-2-Mini/Inkling-2-Mini-UD-Q4_K_M.gguf
-  provider: K9-Strata
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 204800
-  max_output_tokens: 32000
-- name: M4-Strata//home/fred/ai/gguf_models/Inkling-2-Mini/Inkling-2-Mini-UD-Q4_K_M.gguf
+- name: unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M
   provider: M4-Strata
   worker_ports: []
   capabilities:
@@ -832,7 +603,7 @@ models:
   - tools
   - vision
   estimated_vram_mb: null
-  context_length: 204800
+  context_length: 1000000
   max_output_tokens: 32000
 - name: DeepSeek-V4.1-Flash
   provider: AMD
@@ -868,17 +639,6 @@ models:
   estimated_vram_mb: null
   context_length: 1048576
   max_output_tokens: 65536
-- name: Inkling-2-Mini
-  provider: AMD
-  worker_ports: []
-  capabilities:
-  - chat
-  - thinking
-  - tools
-  - vision
-  estimated_vram_mb: null
-  context_length: 1048576
-  max_output_tokens: 65536
 - name: MiMo-V2.6-Flash
   provider: AMD
   worker_ports: []
@@ -904,16 +664,6 @@ models:
   estimated_vram_mb: null
   context_length: 1048576
   max_output_tokens: 1048576
-- name: clef-flash:9b
-  provider: ollama
-  worker_bindings:
-  - node_id: node-01
-    port: 11434
-  capabilities:
-  - chat
-  estimated_vram_mb: null
-  context_length: null
-  max_output_tokens: null
 - name: gemma4:12b-it-qat
   provider: ollama
   worker_bindings:
@@ -1249,6 +999,8 @@ models:
   estimated_vram_mb: null
   context_length: 262144
   max_output_tokens: null
+  ollama_options:
+    num_ctx: 65536
 - name: rnj-1:8b
   provider: ollama
   worker_bindings:
@@ -1260,3 +1012,69 @@ models:
   estimated_vram_mb: null
   context_length: null
   max_output_tokens: null
+- name: qwen4-basalt
+  provider: UM890-Basalt-5090
+  worker_ports: []
+  capabilities:
+  - audio
+  - chat
+  - thinking
+  - tools
+  - video
+  - vision
+  estimated_vram_mb: null
+  context_length: 262144
+  max_output_tokens: 32000
+  provider_fallbacks:
+  - UM890-Basalt-4070
+- name: ukisai/Swift-Qwen4-35B-A3B-MLX-4bit
+  provider: M4-Strata
+  worker_ports: []
+  capabilities:
+  - audio
+  - chat
+  - thinking
+  - tools
+  - video
+  - vision
+  estimated_vram_mb: null
+  context_length: 1000000
+  max_output_tokens: 32000
+- name: qwen4-35b-a3b-ukisai-gsq-rco-iq3_s
+  provider: K9-Strata
+  worker_ports: []
+  capabilities:
+  - audio
+  - chat
+  - thinking
+  - tools
+  - video
+  - vision
+  estimated_vram_mb: null
+  context_length: 524288
+  max_output_tokens: 32768
+- name: lfm3-1.7b
+  provider: VN7
+  worker_ports: []
+  capabilities:
+  - chat
+  - thinking
+  - tools
+  estimated_vram_mb: null
+  context_length: 262144
+  max_output_tokens: 16384
+- name: qwen4-basalt
+  provider: UM890-Basalt-4070
+  worker_ports: []
+  capabilities:
+  - audio
+  - chat
+  - thinking
+  - tools
+  - video
+  - vision
+  estimated_vram_mb: null
+  context_length: 262144
+  max_output_tokens: 32000
+  provider_fallbacks:
+  - UM890-Basalt-5090
