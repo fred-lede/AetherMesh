@@ -38,6 +38,27 @@ def test_reload_response_does_not_leak_api_keys(client):
     assert "sk-other" not in resp.text
 
 
+def test_reload_endpoint_clears_non_custom_credential_pools(monkeypatch):
+    import runtime.orchestration.provider_router as provider_router
+    import runtime.orchestration.routing_engine as routing_engine
+
+    class FakePool:
+        pass
+
+    monkeypatch.setattr(provider_router, "_load_custom_providers", lambda: {})
+    monkeypatch.setattr(routing_engine, "register_custom_providers", lambda *a, **k: None)
+    monkeypatch.setattr(routing_engine, "unregister_custom_providers", lambda *a, **k: None)
+    pools = {"openai": FakePool()}
+    monkeypatch.setattr(provider_router, "_credential_pools", pools)
+
+    app = FastAPI()
+    app.include_router(providers_admin_module.router)
+    resp = TestClient(app).post("/api/providers/reload")
+
+    assert resp.status_code == 200
+    assert pools == {}
+
+
 def test_reload_invalidates_cached_credential_pools(monkeypatch):
     import runtime.orchestration.provider_router as provider_router
     import runtime.orchestration.routing_engine as routing_engine

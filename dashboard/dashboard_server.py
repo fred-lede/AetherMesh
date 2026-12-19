@@ -1480,6 +1480,7 @@ def credentials_put(provider: str, body: list[Any] = Body(...)) -> dict[str, Any
     ]
     settings.save_cloud_credentials(provider, valid)
     reload_credential_pools()
+    _notify_routers_custom_providers_reload()
     return {"ok": True, "provider": provider, "count": len(valid)}
 
 
