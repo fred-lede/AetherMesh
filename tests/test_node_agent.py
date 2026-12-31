@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import MagicMock
 
 import node.node_agent as node_agent_module
@@ -45,3 +46,32 @@ def test_discover_worker_runtime_keeps_ps_telemetry_when_tags_probe_fails(monkey
     assert runtime["11434"]["available_models"] == []
     assert runtime["11434"]["ps_models"] == ["gemma4:e4b"]
     assert runtime["11434"]["error"] is None
+
+
+def _raise_on_payload() -> dict[str, Any]:
+    raise AssertionError("payload() must not be called from /health")
+
+
+def test_health_endpoint_returns_basic_node_fields_without_payload(monkeypatch) -> None:
+    agent = NodeAgent()
+    monkeypatch.setattr(agent, "payload", _raise_on_payload)
+    monkeypatch.setattr(node_agent_module, "agent", agent)
+
+    result = node_agent_module.health()
+
+    assert result["status"] == "ok"
+    assert result["service"] == "node-agent"
+    assert set(result["node"]) == {"node_id", "last_register", "last_heartbeat", "last_error"}
+    assert result["node"]["node_id"] == agent.node_id
+
+
+def test_status_endpoint_still_includes_full_payload(monkeypatch) -> None:
+    agent = NodeAgent()
+    payload = {"node_id": agent.node_id, "workers": [11434]}
+    monkeypatch.setattr(agent, "payload", lambda: payload)
+    monkeypatch.setattr(node_agent_module, "agent", agent)
+
+    result = node_agent_module.status()
+
+    assert result["payload"] == payload
+    assert result["node_id"] == agent.node_id

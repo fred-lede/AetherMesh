@@ -347,6 +347,12 @@ class NodeAgent:
         snapshot["payload"] = self.payload()
         return snapshot
 
+    @property
+    def health_status(self) -> dict[str, Any]:
+        snapshot = dict(self._status)
+        snapshot["node_id"] = self.node_id
+        return snapshot
+
 
 agent = NodeAgent()
 
@@ -363,7 +369,7 @@ def shutdown_event() -> None:
 
 @app.get("/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "service": "node-agent", "node": agent.status}
+    return {"status": "ok", "service": "node-agent", "node": agent.health_status}
 
 
 @app.get("/status")
