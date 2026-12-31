@@ -1,7 +1,7 @@
 local_node_id: node-01
 node_hosts:
   node-01: 192.168.1.210
-  node-um890-01: 192.168.1.200
+  node-um890-01: 192.168.1.201
   node-mac-01: 192.168.1.100
 router_url: http://127.0.0.1:8001
 metrics_url: http://127.0.0.1:9100
